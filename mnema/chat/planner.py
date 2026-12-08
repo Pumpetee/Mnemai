@@ -1192,7 +1192,7 @@ def _doc_rel(vault: Vault, p: str) -> str:
     pp = Path(p)
     try:
         path = pp.resolve() if pp.is_absolute() else (vault.root / pp).resolve()
-        return str(path.relative_to(vault.root))
+        return path.relative_to(vault.root).as_posix()
     except (OSError, ValueError):
         return str(p)
 

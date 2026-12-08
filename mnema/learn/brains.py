@@ -404,6 +404,7 @@ def claude_places() -> list[Path]:
         return out
     out = [
         home / ".local" / "bin" / "claude",
+        home / ".local" / "bin" / "claude.exe",
         home / ".claude" / "local" / "claude",
         home / ".npm-global" / "bin" / "claude",
         home / ".bun" / "bin" / "claude",
@@ -426,7 +427,7 @@ def claude_places() -> list[Path]:
 
 def claude_exe() -> str | None:
     """The real Claude Code program: on PATH first, then where installers and Claude Desktop put it."""
-    exe = shutil.which("claude.exe") if sys.platform == "win32" else None
+    exe = shutil.which("claude.exe")  # the official installer name, also when a test fakes it
     if exe:
         return exe
     shim = shutil.which("claude")

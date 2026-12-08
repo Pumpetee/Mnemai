@@ -2953,7 +2953,7 @@ def run(vault: Vault, cid: str, plan: dict) -> dict:
                 for w in _coverage_warnings(plan, task, vault=vault):
                     plan.setdefault("warnings", []).append(w)
             if plan["status"] == "done":
-                _remember_docs(vault, plan, docs, task)  # созданные файлы — в память владельца
+                _remember_docs(vault, plan, plan["docs"], task)  # созданные файлы — в память владельца, уже относительными путями
             plan["actual"] = {"seconds": round(time.time() - started, 1), "tokens": tokens}
             g["plan_progress"] = _progress(plan, steps)
             _append_plan_result(vault, plan)

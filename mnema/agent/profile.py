@@ -169,6 +169,10 @@ DEFAULT = {
     "pc_access": True,  # the terminal and PC control are allowed by default; off — files only
     "tool_folders": [],  # work folders open for actions besides the memory folder
     "tools_ask": False,  # ask the owner before each action; off — actions run at once, undo stays in «История»
+    "animations": "auto",  # "auto" — экономно на слабом рендере, "full" — всегда, "economy" — спокойно
+    "mcp_ask": "each",  # mcp_call: "each" — one «да» per call, "chat" — «Да для этого разговора», "never" — full access
+    "model_avg_seconds": {},  # measured average answer seconds per model ("pid:model" → seconds), for the estimates
+    "subscriptions_on": False,  # «Подключить подписки»: искать и подключать ИИ по подписке/CLI только после нажатия
     "ui_theme": "",  # chosen on the first screen: light | dark | system; the app starts in it
     "vpn_key_on": False,  # connected by a VPN key (vpnkey.py); the key itself is in the Windows secret store
     "vpn_service": "",  # which app the key came from (Hiddify, Happ, …) — only for the hint

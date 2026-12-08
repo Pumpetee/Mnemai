@@ -303,6 +303,32 @@ class ActionsTest(unittest.TestCase):
         self.assertIn("openai/gpt-6-astra", s)
         self.assertIn("OpenRouter", s)
 
+    def test_system_probes_with_nonzero_code_are_not_failed(self):
+        from mnema.chat.engine import _action_view
+
+        for cmd in ("df -h /", "free -m", "ps aux", "nproc"):
+            view = _action_view(
+                {"tool": "run_command", "command": cmd},
+                "Проверила компьютер",
+                "",
+                "[код 1 · 0.2 с · /]\n[вывод]\nполезный вывод",
+            )
+            self.assertNotIn("failed", view)
+            self.assertEqual(view["text"], "Проверила компьютер")
+        view = _action_view(
+            {"tool": "run_command", "command": "uname -a"}, "Проверила систему", "", "[код 1 · 0.2 с · /]\n[вывод]\n"
+        )
+        self.assertNotIn("failed", view)
+        self.assertEqual(view["text"], "Проверила систему")
+
+    def test_a_real_install_failure_is_still_failed(self):
+        from mnema.chat.engine import _action_view
+
+        view = _action_view(
+            {"tool": "run_command", "command": "apt install nmap"}, "apt", "", "[код 100 · 2 с · /]\n[вывод]\n"
+        )
+        self.assertTrue(view["failed"])  # установка с ненулевым кодом — по-прежнему ошибка
+
     def test_a_failed_ping_is_not_a_red_error(self):
         if not shutil.which("ping"):
             self.skipTest("ping is not installed here")

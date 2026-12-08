@@ -129,6 +129,16 @@ def human(e: BaseException, who: str = "сервис", model: str = "", vpn: str
         return via or f"Связь с {who} прервалась. Повтори — если не поможет, проверь интернет или прокси — {NET}."
     if re.search(r"[А-Яа-яЁё]", text) and not re.search(r"\[WinError|Errno|codec", text):
         return text[:400]  # Mnemai's own message, already for the owner
+    if re.search(r"MISSING_CREDENTIAL|INVALID_CREDENTIAL|invalid api[ _-]?key|401", text, re.I) and "DeepSeek" in who:
+        return (
+            f"{who}: ключ API не принят. Проверь ключ в «Настройки → ИИ и модели → DeepSeek» "
+            "(он начинается с sk-) или выбери другую модель слева вверху."
+        )
+    if re.search(r"ACCOUNT_SIGN_IN_REQUIRED|SIGN_IN_REQUIRED|sign[ -]?in required", text, re.I):
+        return (
+            f"{who}: нет доступа — не выполнен вход в аккаунт и не задан ключ API. Вставь ключ DeepSeek "
+            "(начинается с sk-) в «Настройки → ИИ и модели → DeepSeek» или выбери другую модель слева вверху."
+        )
     if isinstance(e, MemoryError):
         return "Не хватило оперативной памяти: закрой лишние программы и повтори."
     return f"Не получилось получить ответ от {who}. Повтори; если не поможет — выбери другую модель слева вверху."

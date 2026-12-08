@@ -61,19 +61,14 @@ class RendererSubtree(unittest.TestCase):
 
 
 class WebEngineFlags(unittest.TestCase):
-    def test_software_rendering_also_forces_reduced_motion(self):
-        self.assertEqual(
-            D._linux_webengine_flags("--disable-gpu"),
-            "--disable-gpu --force-prefers-reduced-motion",
-        )
+    def test_software_rendering_keeps_the_owners_flags(self):
+        # reduced-motion больше не форсируется: экономия анимаций включается классом .calm по настройке владельца
+        self.assertEqual(D._linux_webengine_flags("--disable-gpu"), "--disable-gpu")
 
-    def test_custom_flags_are_kept_and_the_motion_flag_appended(self):
-        self.assertEqual(
-            D._linux_webengine_flags("--disable-gpu --foo=bar"),
-            "--disable-gpu --foo=bar --force-prefers-reduced-motion",
-        )
+    def test_custom_flags_are_kept(self):
+        self.assertEqual(D._linux_webengine_flags("--disable-gpu --foo=bar"), "--disable-gpu --foo=bar")
 
-    def test_flag_is_not_added_twice(self):
+    def test_explicit_motion_flag_is_not_duplicated(self):
         flags = "--disable-gpu --force-prefers-reduced-motion"
         self.assertEqual(D._linux_webengine_flags(flags), flags)
 

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("MNEMA_HOME", tempfile.mkdtemp())
 
+from mnema.agent import profile as P  # noqa: E402
 from mnema.chat import engine as CH, providers as PR  # noqa: E402
 from mnema.memory import init_vault  # noqa: E402
 from mnema.vault import Vault  # noqa: E402
@@ -39,6 +40,7 @@ class HarnessProvider(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.v = Vault(self.dir)
         init_vault(self.v)
+        P.save(self.v, {"subscriptions_on": True})  # «Подключить подписки» нажата — пункт harness виден
 
     def test_system_prompt_is_part_of_the_harness_task(self):
         task = PR._harness_task("=== ПРАВИЛО ===\nпомни про термины", [{"role": "user", "text": "привет"}])

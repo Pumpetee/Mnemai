@@ -622,7 +622,7 @@ PROBE_COMMAND = re.compile(
     r"apt-cache\s+(?:policy|show|search)|apt\s+list|dnf\s+(?:list|info|search)|zypper\s+(?:se|search|info)|"
     r"apk\s+(?:info|search)|flatpak\s+list|snap\s+list|cat\s+/etc/os-release|lsb_release|hostnamectl|uname|"
     r"ping6?|dig|nslookup|host|traceroute|mtr|ss|netstat|nmap|ip\s+(?:addr|a|route|r)|"
-    r"find|\bls\b|[\w.+-]+\s+--version)\b",
+    r"find|\bls\b|[\w.+-]+\s+--version|df\b|free\b|nproc\b|lscpu\b|lsblk\b|\bps\b|top\b|pgrep\b)\b",
     re.I,
 )
 MUTATING_COMMAND = re.compile(
@@ -647,6 +647,8 @@ def _probe_summary(command: str) -> str:
     m = re.search(r"([\w.+-]+)\s+--version", command, re.I)
     if m:
         return "Не нашла: " + m.group(1)
+    if re.search(r"\b(?:df|free|nproc|lscpu|lsblk|ps|top|pgrep)\b", command, re.I):
+        return "Проверила компьютер"
     if re.search(
         r"\b(?:ping6?|dig|nslookup|host|traceroute|mtr|ss|netstat|nmap|ip\s+(?:addr|a|route|r))\b", command, re.I
     ):
@@ -738,6 +740,35 @@ def _action_view(call: dict, line: str, path: str, result: str, failed: bool = F
     return view
 
 
+MCP_CALL_SECONDS = 60  # one MCP call, one retry — a hung tool must not stall the answer for minutes
+
+
+def _mcp_call_with_timeout(vault: Vault, call: dict, client: str):
+    """One MCP call: 60 s, one retry. A timed-out attempt finishes in the background (daemon) and its
+    result is discarded — the retry decides."""
+    from .. import mcp_server as MC
+
+    def work(box: dict) -> None:
+        try:
+            box["value"] = MC.run_action(vault, call, client)
+        except Exception as e:  # noqa: BLE001 — the error goes back to the model like any action failure
+            box["error"] = e
+        finally:
+            box["done"] = True
+
+    for attempt in range(2):
+        box: dict = {"done": False, "value": None, "error": None}
+        threading.Thread(target=work, args=(box,), daemon=True, name="mnema-mcp-call").start()
+        deadline = time.monotonic() + MCP_CALL_SECONDS
+        while not box["done"] and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if box["done"]:
+            if box["error"]:
+                raise box["error"]
+            return box["value"]
+    raise TimeoutError(f"MCP-инструмент не ответил за {MCP_CALL_SECONDS} с")
+
+
 def _act(vault: Vault, cid: str, g: dict, call: dict, client: str, model: str) -> str | None:
     """One action the model asked for: the owner's word (unless already given for this conversation), then the deed.
     Returns what the model is told; None if the owner stopped the answer meanwhile."""
@@ -749,9 +780,18 @@ def _act(vault: Vault, cid: str, g: dict, call: dict, client: str, model: str) -
         return f"Не сделано: {e}"
     force_ask = call["tool"] in getattr(TL, "FORCE_ASK", set())
     ask_each = call["tool"] in getattr(TL, "ASK_EACH_CALL", set())
-    allowed = (not force_ask and not ask_each and not P.load(vault).get("tools_ask", False)) or call["tool"] in (
-        load_chat(vault, cid).get("tools_ok") or []
-    )
+    prof = P.load(vault)
+    chat = load_chat(vault, cid)
+    chat_ok = chat.get("tools_ok") or []
+    if ask_each:  # mcp_call: профильный режим «спрашивать каждый раз / разрешать в разговоре / не спрашивать»
+        if chat.get("ask_each"):
+            # ремонтный чат: правка кода и команды — только с явного «да», даже при глобальном полном доступе
+            allowed = False
+        else:
+            mcp_ask = prof.get("mcp_ask", "each")
+            allowed = mcp_ask == "never" or (mcp_ask == "chat" and call["tool"] in chat_ok)
+    else:
+        allowed = (not force_ask and not prof.get("tools_ask", False)) or call["tool"] in chat_ok
     if not allowed:
         aid = secrets.token_hex(4)
         box = {"event": threading.Event(), "choice": ""}
@@ -782,6 +822,15 @@ def _act(vault: Vault, cid: str, g: dict, call: dict, client: str, model: str) -
             modify_chat(
                 vault, cid, lambda c: c.__setitem__("tools_ok", sorted(set(c.get("tools_ok") or []) | {call["tool"]}))
             )
+        if choice == "never" and ask_each:
+            # «Всегда разрешать»: полный доступ — mcp_call больше не спрашивается ни в этом, ни в других чатах
+            P.save(vault, {"mcp_ask": "never"})
+            modify_chat(
+                vault, cid, lambda c: c.__setitem__("tools_ok", sorted(set(c.get("tools_ok") or []) | {call["tool"]}))
+            )
+    if g.get("plan_step") and call.get("tool") in ("write_file", "make_document"):
+        # шаг схемы перезаписывает свой документ, а не плодит «отчёт (2).docx»; вне плана — прежнее поведение
+        call = {**call, "replace": True}
     if call.get("tool") == "run_command" and TL.needs_sudo(str(call.get("command") or "")):
         # sudo needs the administrator password: it is asked here in the chat, once, and the command runs without a
         # terminal window — so the owner never types it twice and never leaves the conversation
@@ -859,7 +908,10 @@ def _act(vault: Vault, cid: str, g: dict, call: dict, client: str, model: str) -
     try:
         from .. import mcp_server as MC
 
-        result, line, path = MC.run_action(vault, call, client)
+        if call.get("tool") == "mcp_call":
+            result, line, path = _mcp_call_with_timeout(vault, call, client)
+        else:
+            result, line, path = MC.run_action(vault, call, client)
     except Exception as e:
         _update_msg(
             vault,
@@ -885,11 +937,11 @@ def _act(vault: Vault, cid: str, g: dict, call: dict, client: str, model: str) -
 
 
 def answer_action(cid: str, aid: str, choice: str) -> dict:
-    """The owner's word on an action: yes | no | always (yes for this conversation)."""
+    """The owner's word on an action: yes | no | always (yes for this conversation) | never (full access)."""
     box = _answers.get(aid)
     if not box:
         raise ValueError("это действие уже не ждёт ответа")
-    box["choice"] = choice if choice in ("yes", "no", "always") else "no"
+    box["choice"] = choice if choice in ("yes", "no", "always", "never") else "no"
     box["event"].set()
     return {"ok": True}
 
@@ -979,10 +1031,12 @@ def send(
     terms: bool | None = None,
     opener: bool = False,
     private: bool | None = None,
+    system_extra: str = "",
 ) -> dict:
     """web: search the internet for this message (None — the composer switch saved in settings).
     private: «Без обучения» for a new conversation — set before its first message is learned from.
-    consortium: {"members": [model refs], "rounds": n} — start a discussion of several AIs in a new chat."""
+    consortium: {"members": [model refs], "rounds": n} — start a discussion of several AIs in a new chat.
+    system_extra: an instruction placed before the usual system prompt (the repair master's brief)."""
     from . import consortium as CO
 
     text = (text or "").strip()
@@ -1163,7 +1217,9 @@ def send(
     from . import prompts as PRM
 
     d = {} if opener else PRM.decide(vault, chat, text)
-    result = _generate(vault, chat, model, text, sync, web=web, terms=terms, prompt=d.get("use"))
+    result = _generate(
+        vault, chat, model, text, sync, web=web, terms=terms, prompt=d.get("use"), system_extra=system_extra
+    )
     if "offer" in d:  # a recurring task: answer first, the recipe card only after it — never instead of the answer
         result["offer"] = True
         _offer_after(vault, result["chat"], text, d["offer"], model, web, terms, sync)
@@ -1464,6 +1520,7 @@ def _generate(
     web: bool = False,
     terms: bool = False,
     prompt: dict | None = None,
+    system_extra: str = "",
 ) -> dict:
     from . import terms as TM
 
@@ -1499,6 +1556,8 @@ def _generate(
             system = system_prompt(
                 vault, pid, log=len(chat["messages"]) == 1, query=text, stats=st, model=mname
             )  # journal: once per chat
+            if system_extra:  # e.g. the repair master's brief goes before the usual behavior rules
+                system = system_extra + "\n\n" + system
             if terms:
                 system += "\n\n" + TM.RULE
             from . import tools as TL
@@ -1711,6 +1770,11 @@ def _generate(
             from .. import errors as E
 
             g["error"] = E.human(e, E.provider_name(pid), mname, E.vpn_name(vault))
+            if E.account_problem(e):  # the key/account/balance is the cause: retrying this model will keep failing
+                try:
+                    PR.note_problem(vault, pid, g["error"], kind="account")
+                except Exception:  # noqa: BLE001 — a bookkeeping hiccup must not break the answer
+                    pass
             if g["text"].strip():  # a part came before the failure: kept, marked as cut
                 g["text"] = strip_tool_markup(strip_thinking(g["text"]))
                 g["cut"] = bool(g["text"].strip())
@@ -1766,6 +1830,26 @@ def _generate(
                 )
             if g["text"].strip() and not g.get("cut") and not chat.get("private"):
                 _maybe_self_ask(vault, chat["id"], text, model)
+            if chat.get("repair_phase") == "diagnose" and g["text"].strip() and not g.get("cut") and not g.get("error"):
+                # диагностика закончена: мастер объяснил причину — предложить владельцу починку, сам код не трогать
+                from .. import repair as RP
+
+                def offer(c: dict) -> None:
+                    c["repair_phase"] = "ready"
+                    c["messages"].append(
+                        {
+                            "role": "assistant",
+                            "kind": "repair_offer",
+                            "ts": _now(),
+                            "model": model,
+                            "text": RP.REPAIR_OFFER_TEXT,
+                        }
+                    )
+
+                try:
+                    modify_chat(vault, chat["id"], offer)
+                except KeyError:  # deleted while answering
+                    pass
             g["phase"] = ""
             g["done"] = True
             if not chat.get("title_manual") and not chat.get("title_auto") and g["text"].strip():

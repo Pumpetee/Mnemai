@@ -20104,13 +20104,85 @@ button.xft:hover {
 }
 .planm .planc {
   position: relative;
-  width: 860px;
-  max-width: 95vw;
+  width: 760px;
+  max-width: calc(100vw - 32px);
   max-height: 88vh;
   overflow: auto;
   padding: 22px 24px;
   border-radius: 18px;
   border-top: 3px solid var(--acc);
+}
+.planm .pnout {
+  max-height: 55vh;
+  overflow: auto;
+}
+.pstepsd > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  margin-bottom: 8px;
+  color: var(--ink2);
+  font-size: calc(12.5px * var(--fs));
+}
+.pstepsd > summary::-webkit-details-marker {
+  display: none;
+}
+.pstepsd .pslab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.pstepsd .pslab svg.i {
+  width: 14px;
+  height: 14px;
+  color: var(--acc);
+}
+.pstepsd .pstepsc {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 420px;
+}
+.pstepc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg2);
+  font-size: calc(11.5px * var(--fs));
+  color: var(--ink2);
+}
+.pstepc i {
+  font-style: normal;
+  color: var(--acc);
+  font-weight: 700;
+}
+.pstepc b {
+  color: var(--ink);
+  font-weight: 650;
+}
+.pstepc em {
+  font-style: normal;
+  font-weight: 650;
+}
+.pstepc em.bad {
+  color: var(--bad, #c2413d);
+}
+.pstepc em.warn {
+  color: var(--acc);
+}
+.pstepc em.ok {
+  color: var(--ok, #2f9e44);
+}
+.pstepc .pest {
+  color: var(--ink3);
 }
 .planm .lmx {
   position: absolute;
@@ -21003,17 +21075,31 @@ button.xft:hover {
 
 /* Software rendering: QtWebEngine with --disable-gpu leaks compositor memory for as long as a perpetual
    animation keeps forcing frames — an idle window grows by hundreds of MB a minute. The program forces
-   prefers-reduced-motion on Linux when it renders in software; endless animations then play once and stop,
-   while one-shot ones finish at once. This is also the calm interface users with reduced motion expect. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+   prefers-reduced-motion on Linux when it renders in software. We stop what leaks and keep what decorates:
+   endless animations are told to play one cycle and stop (memory is freed), while one-shot animations and
+   the interface transitions keep their normal duration — otherwise the whole UI looks dead and the
+   onboarding slides jump in with no motion at all. */
+/* «Экономные анимации»: включаются классом .calm на <html> (настройка владельца; на Linux без GPU — по
+   умолчанию, потому что программный рендер тратит кадры и память на бесконечные циклы). В обычном режиме
+   класса нет — всё крутится как задумано. */
+html.calm *,
+html.calm *::before,
+html.calm *::after {
+  animation-iteration-count: 1 !important; /* бесконечные циклы играют один раз и останавливаются */
+  animation-duration: 0.45s !important; /* и не рисуют кадры секундами */
+  transition-duration: 0.12s !important;
+  scroll-behavior: auto !important;
+}
+/* живые индикаторы ожидания не замораживаем: застывший кружок выглядит, будто приложение зависло */
+html.calm .planspin,
+html.calm .typing i {
+  animation-iteration-count: infinite !important;
+}
+html.calm .planspin {
+  animation-duration: 0.8s !important;
+}
+html.calm .typing i {
+  animation-duration: 1.2s !important;
 }
 /* cards of the action ask and the sudo ask live inside the centred chat column, not at the window's left edge */
 .msg.cardmsg {
@@ -21035,4 +21121,714 @@ button.xft:hover {
 .planwholine a {
   color: var(--acc);
   text-decoration: underline dotted;
+}
+
+/* Схема: чипы режимов, карточки бюджета и созданные файлы — в стиле Консорциума */
+.pmodes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 12px;
+}
+.pmode {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink2);
+  cursor: pointer;
+  font-size: calc(12.5px * var(--fs));
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.pmode b {
+  font-size: calc(13px * var(--fs));
+  font-weight: 650;
+  color: var(--ink);
+}
+.pmode small {
+  font-size: calc(11px * var(--fs));
+  color: var(--ink3);
+}
+.pmode:hover {
+  border-color: var(--acc);
+  color: var(--acc);
+}
+.pmode.on {
+  background: var(--acc2);
+  border-color: var(--acc3);
+  color: var(--acc);
+}
+.pmode.on small {
+  color: var(--acc);
+}
+.pbudget {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.pbud {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg2);
+  padding: 10px 14px;
+}
+.pbud .pbudl {
+  font-size: calc(11.5px * var(--fs));
+  font-weight: 650;
+  color: var(--ink2);
+}
+.pbud b {
+  font-size: calc(18px * var(--fs));
+  color: var(--acc);
+}
+.pbud small {
+  font-size: calc(11px * var(--fs));
+  color: var(--ink3);
+}
+.pbud .pbudrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: calc(13px * var(--fs));
+  color: var(--ink2);
+}
+.pbud input[type="number"] {
+  width: 86px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.pbud input[type="number"]:disabled {
+  opacity: 0.5;
+}
+.pcheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: calc(12px * var(--fs));
+  color: var(--ink2);
+}
+.pdocs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pdrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg2);
+  padding: 6px 10px;
+}
+.pdname {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--fs));
+  color: var(--ink2);
+}
+.pdname svg.i {
+  width: 15px;
+  height: 15px;
+  color: var(--acc);
+  flex: 0 0 auto;
+}
+.planm .planacts .btn.l {
+  padding: 10px 22px;
+  font-size: calc(14px * var(--fs));
+}
+
+/* Авторемонт: кнопка в правом нижнем углу поверх всего, модалка в стиле Консорциума */
+.repairbtn {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink2);
+  font-size: calc(12.5px * var(--fs));
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: var(--sh2);
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.repairbtn svg.i {
+  width: 18px;
+  height: 18px;
+}
+.repairbtn:hover {
+  border-color: var(--acc);
+  color: var(--acc);
+  background: var(--acc2);
+}
+.repairm .rcard {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+.repairm .rhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 28px;
+}
+.repairm .ric {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--acc2);
+  color: var(--acc);
+}
+.repairm .ric svg.i {
+  width: 20px;
+  height: 20px;
+}
+.repairm .rhead h2 {
+  margin: 2px 0 4px;
+}
+.repairm .rsec {
+  margin-top: 14px;
+}
+.repairm .rlbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(11.5px * var(--fs));
+  font-weight: 700;
+  color: var(--ink3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+.rmasters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rmaster {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 150px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink2);
+  cursor: pointer;
+  font-size: calc(12px * var(--fs));
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.rmaster b {
+  font-size: calc(13px * var(--fs));
+  color: var(--ink);
+}
+.rmaster small {
+  color: var(--ink3);
+}
+.rmaster .rmeta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: calc(11px * var(--fs));
+  color: var(--ink2);
+}
+.rmaster:hover {
+  border-color: var(--acc);
+}
+.rmaster.on {
+  background: var(--acc2);
+  border-color: var(--acc3);
+  color: var(--acc);
+}
+.rmaster.on b {
+  color: var(--acc);
+}
+.rchecks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rcheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: calc(12.5px * var(--fs));
+  color: var(--ink2);
+}
+.rcheck input {
+  accent-color: var(--acc);
+}
+.raccess {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg2);
+  font-size: calc(12.5px * var(--fs));
+  color: var(--ink2);
+}
+.raccess span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.raccess svg.i {
+  width: 14px;
+  height: 14px;
+  color: var(--ok, #2f9e44);
+}
+.repairm .ract {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  min-height: 38px;
+}
+.repairm .ract .btn.l {
+  padding: 10px 22px;
+  font-size: calc(14px * var(--fs));
+}
+.repairm .rstate {
+  font-size: calc(12px * var(--fs));
+  color: var(--ink3);
+}
+/* Авторемонт: карточка «Исправить?» в чате */
+.roff {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid var(--acc3);
+  border-radius: 12px;
+  background: var(--acc2);
+  padding: 10px 12px;
+  margin: 4px 0;
+  color: var(--ink);
+  font-size: calc(13px * var(--fs));
+}
+.roff svg.i {
+  width: 15px;
+  height: 15px;
+  color: var(--acc);
+}
+.roff .roffacts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.roff-no {
+  opacity: 0.75;
+  border-color: var(--line);
+  background: var(--bg2);
+}
+
+/* Схема: секции в стиле Настроек и иконки в чипах/подписях */
+.pset {
+  margin-bottom: 12px;
+}
+.pset .psetl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(11.5px * var(--fs));
+  font-weight: 700;
+  color: var(--ink3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 7px;
+}
+.pset .psetl svg.i {
+  width: 14px;
+  height: 14px;
+  color: var(--acc);
+}
+.pset .pmodes,
+.pset .pbudget {
+  margin-bottom: 0;
+}
+.pmode b,
+.pbud .pbudl,
+.rlbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.pmode b svg.i,
+.pbud .pbudl svg.i,
+.rlbl svg.i {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.planbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.planbadge svg.i {
+  width: 14px;
+  height: 14px;
+  color: var(--acc);
+}
+.planfoot .pset {
+  margin-bottom: 8px;
+}
+
+/* Авторемонт: таблица мастеров с липкой шапкой и внутренним скроллом */
+.repairm .rlbl svg.i {
+  color: var(--acc);
+}
+.rtwrap {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.rtable {
+  width: 100%;
+  table-layout: fixed; /* колонки фиксированы: всё влезает, без горизонтального обрезания */
+  border-collapse: collapse;
+  font-size: calc(12.5px * var(--fs));
+}
+.rtable col:nth-child(2),
+.rtable th:nth-child(2),
+.rtable td:nth-child(2) {
+  width: 62px;
+}
+.rtable th:nth-child(3),
+.rtable td:nth-child(3) {
+  width: 62px;
+  text-align: right;
+}
+.rtable th:nth-child(4),
+.rtable td:nth-child(4) {
+  width: 44px;
+  text-align: right;
+}
+.rtable th:nth-child(5),
+.rtable td:nth-child(5) {
+  width: 116px;
+  text-align: right;
+}
+.rtable th:first-child,
+.rtable td:first-child {
+  text-align: left;
+  padding-right: 6px;
+}
+.rtable td.rname b {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: calc(12.5px * var(--fs));
+}
+.rtable td.rname b span,
+.rtable td.rname b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rtable td.rname small {
+  display: block;
+  color: var(--ink3);
+  font-size: calc(11px * var(--fs));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rtable td.rprice span {
+  display: block;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.rtable th.rth {
+  cursor: pointer;
+  user-select: none;
+}
+.rtable th.rth:hover,
+.rtable th.rth.on {
+  color: var(--acc);
+}
+.rprovs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.rprov {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink2);
+  font-size: calc(11.5px * var(--fs));
+  cursor: pointer;
+}
+.rprov:hover {
+  border-color: var(--acc);
+  color: var(--acc);
+}
+.rprov.on {
+  background: var(--acc2);
+  border-color: var(--acc3);
+  color: var(--acc);
+  font-weight: 650;
+}
+.rtable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg2);
+  color: var(--ink3);
+  font-size: calc(11px * var(--fs));
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.rtable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+}
+.rtable tbody tr {
+  cursor: pointer;
+}
+.rtable tbody tr:last-child td {
+  border-bottom: 0;
+}
+.rtable tbody tr:hover {
+  background: var(--hover);
+}
+.rtable tbody tr.on {
+  background: var(--acc2);
+}
+.rtable tbody tr.on td {
+  color: var(--acc);
+}
+.rtable td b {
+  display: block;
+  color: var(--ink);
+  font-weight: 650;
+}
+.rtable tr.on td b {
+  color: var(--acc);
+}
+.rtable td small {
+  display: block;
+  color: var(--ink3);
+  font-size: calc(11px * var(--fs));
+}
+.rtable .rbatch {
+  color: var(--ink3);
+  font-weight: 500;
+}
+
+/* Подписки и CLI: баннер «Подключить подписки» в ИИ и модели */
+.subsban {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--acc3);
+  border-radius: 12px;
+  background: var(--acc2);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+.subsban > div {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.subsban b {
+  color: var(--ink);
+  font-size: calc(13px * var(--fs));
+}
+.subsban span {
+  color: var(--ink2);
+  font-size: calc(12px * var(--fs));
+}
+.subsban.on {
+  border-color: var(--line);
+  background: var(--bg2);
+}
+.aitile.locked {
+  opacity: 0.55;
+}
+
+/* Схема: экран 2 — шаги и исполнители */
+.plan2head {
+  margin: 4px 0 10px;
+}
+.plan2head h2 {
+  margin: 0 0 4px;
+  font-size: calc(17px * var(--fs));
+}
+.plan2foot {
+  justify-content: space-between;
+}
+.pstep2 {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg2);
+  margin-bottom: 8px;
+  padding: 8px 12px;
+}
+.pstep2 > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.pstep2 > summary::-webkit-details-marker {
+  display: none;
+}
+.pstep2 summary b {
+  font-size: calc(13.5px * var(--fs));
+  color: var(--ink);
+}
+.pstepm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: calc(12px * var(--fs));
+  color: var(--ink2);
+}
+.pstepm.rec {
+  border-color: var(--acc3);
+  background: var(--acc2);
+  color: var(--acc);
+}
+.pstepm i {
+  font-style: normal;
+  font-size: calc(10.5px * var(--fs));
+  opacity: 0.8;
+}
+.pstep2 .pest {
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: calc(11.5px * var(--fs));
+}
+.pstep2b {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pstep2b textarea {
+  width: 100%;
+  resize: vertical;
+}
+.pstep2acts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pstep2acts label {
+  font-size: calc(12px * var(--fs));
+  color: var(--ink2);
+  font-weight: 650;
+}
+.pstep2acts select {
+  max-width: 320px;
+}
+#plansteps {
+  margin-bottom: 12px;
+}
+
+/* Схема: маркер обязательного шага */
+.pman {
+  font-style: normal;
+  font-size: calc(10.5px * var(--fs));
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--acc3);
+  color: var(--acc);
+  background: var(--acc2);
+  white-space: nowrap;
+}
+
+/* Схема: итоговая строка и бейджи файлов */
+.pdsum {
+  margin-bottom: 6px;
+  font-size: calc(12.5px * var(--fs));
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pdbadge {
+  font-style: normal;
+  font-size: calc(10px * var(--fs));
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink2);
+  white-space: nowrap;
 }

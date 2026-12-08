@@ -638,7 +638,7 @@ function tokSpent(t) {
   return `<span class="saved spent" title="${esc(parts)}">${ic("coin")}${tr("потрачено")} ${fmtTok(total, true)}</span>`;
 }
 function fmtTok(n, bare) {
-  if (!n) return tr("токенов нет");
+  if (!n) return "—"; // провайдер не отдал usage — не «токенов нет», а прочерк
   const word = bare ? "" : " " + tr("токенов");
   if (n < 1000) return n + word;
   const k = (n / 1000).toLocaleString(locale(), { maximumFractionDigits: n < 10000 ? 1 : 0 });
@@ -1392,7 +1392,7 @@ function actionAsk(cid, p) {
     "afterend",
     `<div class="msg cardmsg"><div class="actask" id="actask" data-id="${esc(p.id)}"><div class="actaskh">${ic(p.write ? "edit" : "file")}<b>${tr("Mnemai хочет")}</b></div>
      <div class="actwhat" data-noi18n>${esc(p.what)}</div>
-     <div class="row"><button class="btn sm" data-act="yes">${tr("Да")}</button><button class="btn g sm" data-act="always">${tr("Да для этого разговора")}</button><button class="btn g sm" data-act="no">${tr("Нет")}</button></div>
+     <div class="row"><button class="btn sm" data-act="yes">${tr("Да")}</button><button class="btn g sm" data-act="always">${tr("Да для этого разговора")}</button>${p.tool === "mcp_call" ? `<button class="btn g sm" data-act="never">${tr("Всегда разрешать")}</button>` : ""}<button class="btn g sm" data-act="no">${tr("Нет")}</button></div>
      <p class="hint">${tr("Программы не запускаются, в интернет ничего не уходит. Запись можно откатить в «Память» → «История».")}</p></div></div>`,
   );
   $$("#actask [data-act]").forEach(
@@ -1476,6 +1476,29 @@ document.addEventListener("click", (e) => {
   // «Пересобрать» on a stopped result: the constructor with the same task, pre-filled and not running
   const r = e.target.closest && e.target.closest("[data-replan]");
   if (r) planOpen((r.dataset.task || "").trim());
+  // «Авторемонт»: «Исправить» запускает этап починки, «Отмена» откладывает ремонт
+  const fx = e.target.closest && e.target.closest("[data-repair-fix]");
+  if (fx && !fx.disabled) {
+    fx.disabled = true;
+    fx.textContent = tr("Чиню…");
+    post("/api/repair/fix", { chat: CHAT.id || "" })
+      .then(() => poll())
+      .catch((err) => {
+        toast(err.message);
+        fx.disabled = false;
+        fx.textContent = tr("Исправить");
+      });
+  }
+  const no = e.target.closest && e.target.closest("[data-repair-no]");
+  if (no && !no.disabled) {
+    no.disabled = true;
+    post("/api/repair/decline", { chat: CHAT.id || "" })
+      .then(() => poll())
+      .catch((err) => {
+        toast(err.message);
+        no.disabled = false;
+      });
+  }
 });
 // a document path in an answer («PDF готов: C:\…\отчёт.pdf») gets an «Открыть» button next to it
 const OPENABLE = /\.(pdf|docx?|xlsx?|pptx|csv|md|txt|png|jpe?g|odt|rtf)$/i;
@@ -1556,12 +1579,34 @@ function msgHtml(m, last, i, lastAi) {
     const doc = pm.doc
       ? `<button class="pdocc" data-fopen="${esc(pm.doc)}">${ic("file")}${tr("Документ")}</button>`
       : "";
+    const docs = (pm.docs || []).filter(Boolean).length
+      ? `<div class="pdocs">${(pm.docs || [])
+          .filter(Boolean)
+          .map(
+            (d) =>
+              `<span class="pdrow"><span class="pdname" title="${esc(d)}">${ic("file")}${esc(String(d).split("/").pop() || d)}</span><button class="btn sm" data-reveal="${esc(d)}">${ic("folder")}${tr("папка")}</button><button class="btn sm" data-fopen="${esc(d)}">${ic("ext")}${tr("открыть")}</button></span>`,
+          )
+          .join("")}</div>`
+      : "";
+    const warns = (pm.warnings || []).length
+      ? `<div class="pwarns" style="border:1px solid #f59e0b;border-radius:8px;padding:6px 10px;margin-top:8px;color:#92400e;background:rgba(245,158,11,.08)">${(
+          pm.warnings || []
+        )
+          .map((w) => `⚠ ${esc(w)}`)
+          .join("<br>")}</div>`
+      : "";
     const stop = planStopHead(pm, m.text);
     if (stop) {
       const replan = `<button class="pdocc preplan" data-replan data-task="${esc(pm.task || "")}">${ic("redo")}${tr("Пересобрать")}</button>`;
-      return `<div class="planres planresstop"><div class="planresh stop">${ic(stop.icon)}<b>${esc(stop.title)}</b><span>${esc(stop.hint)}</span><span class="planresacts">${replan}${doc}</span></div><div class="md">${md(m.text, false)}</div></div>`;
+      return `<div class="planres planresstop"><div class="planresh stop">${ic(stop.icon)}<b>${esc(stop.title)}</b><span>${esc(stop.hint)}</span><span class="planresacts">${replan}${doc}</span></div><div class="md">${md(m.text, false)}</div>${docs}${warns}</div>`;
     }
-    return `<div class="planres"><div class="planresh">${ic("check")}<b>${tr("Результат схемы")}</b><span>${esc(pm.title || "")}${pm.steps ? " · " + esc(String(pm.steps)) + " " + planStepsWord(Number(pm.steps) || 0) : ""}</span>${doc}</div><div class="md">${md(m.text, false)}</div></div>`;
+    return `<div class="planres"><div class="planresh">${ic("check")}<b>${tr("Результат схемы")}</b><span>${esc(pm.title || "")}${pm.steps ? " · " + esc(String(pm.steps)) + " " + planStepsWord(Number(pm.steps) || 0) : ""}</span>${doc}</div><div class="md">${md(m.text, false)}</div>${docs}${warns}</div>`;
+  }
+  if (m.kind === "repair_offer") {
+    // мастер закончил диагностику: карточка «Исправить?» с двумя кнопками
+    if (m.fixed) return `<div class="roff"><span>${ic("wrench")}${tr("Мастер чинит…")}</span></div>`;
+    if (m.declined) return `<div class="roff roff-no"><span>${ic("pause")}${tr("Ремонт отложен")}</span></div>`;
+    return `<div class="roff"><span>${esc(m.text || "")}</span><span class="roffacts"><button class="btn g sm" data-repair-fix>${ic("wrench")}${tr("Исправить")}</button><button class="btn sm" data-repair-no>${tr("Отмена")}</button></span></div>`;
   }
   if (m.kind === "progress") {
     const all = (CHAT.chat && CHAT.chat.messages) || [];
@@ -1602,7 +1647,7 @@ function msgHtml(m, last, i, lastAi) {
   if (m.kind === "cons_end")
     return `<div class="cdiv">${ic("chat")}<span>${tr("Консорциум завершён, дальше отвечает")} <b data-noi18n>${esc(consName(m.model || ""))}</b></span></div>`;
   if (m.error && !m.text)
-    return `<div class="msg ai"><div class="av"></div><div>${spk}<p class="err">${linkSettings(esc(m.error))}</p></div></div>`;
+    return `<div class="msg ai"><div class="av"></div><div>${spk}<p class="err">${linkSettings(esc(m.error))}</p><div class="acts"><button data-retry>${ic("redo")}${tr("Повторить")}</button></div></div></div>`;
   if (m.kind === "self_ask") {
     const q = m.ask || {};
     const opts = q.options || [];
@@ -2003,6 +2048,7 @@ function bindMsg() {
       }),
   );
   $$("[data-debate]").forEach((b) => (b.onclick = () => debateAnswer(+b.dataset.debate)));
+  $$("[data-retry]").forEach((b) => (b.onclick = () => retryAnswer()));
   $$("[data-share]").forEach((b) => (b.onclick = () => shareSummary(+b.dataset.share)));
   $$("[data-reply]").forEach((b) => (b.onclick = () => setQuote(CHAT.chat.messages[+b.dataset.reply].text)));
 }
@@ -2120,10 +2166,7 @@ async function startByMnema() {
     renderEmpty();
   }
 }
-async function webRedo() {
-  LS.set("web", true);
-  const wc = $("#webchip");
-  if (wc) wc.classList.add("on");
+async function redoAnswer(web) {
   const last = $$("#msgs .msg.ai").pop();
   if (last) last.remove();
   $("#msgs").insertAdjacentHTML(
@@ -2132,12 +2175,22 @@ async function webRedo() {
   );
   scrollEnd();
   try {
-    await post("/api/chat/redo", { chat: CHAT.id, web: true });
+    await post("/api/chat/redo", { chat: CHAT.id, web: !!web });
     poll();
   } catch (e) {
     $("#live") && $("#live").remove();
     toast(e.message);
   }
+}
+async function webRedo() {
+  LS.set("web", true);
+  const wc = $("#webchip");
+  if (wc) wc.classList.add("on");
+  await redoAnswer(true);
+}
+async function retryAnswer() {
+  // «Повторить» после ошибки: тот же вопрос ещё раз, интернет — как сейчас в переключателе
+  await redoAnswer(!!LS.get("web"));
 }
 async function sendMsg() {
   const inp = $("#inp"),

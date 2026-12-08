@@ -107,6 +107,22 @@ class TestApi(unittest.TestCase):
         finally:
             shutil.rmtree(outside.parent, ignore_errors=True)
 
+    def test_relative_plan_path_is_opened_inside_the_memory(self):
+        """«папка» у файла из результата схемы: путь относительный, считается от папки памяти."""
+        from unittest.mock import patch
+
+        from mnema import osapi
+
+        (self.v.root / "00 Inbox").mkdir(parents=True, exist_ok=True)
+        made = self.v.root / "00 Inbox" / "Отчёт.docx"
+        made.write_bytes(b"docx")
+        seen = {}
+        with patch.object(osapi, "reveal", lambda p: seen.setdefault("revealed", Path(p))):
+            code, body = self.req("/api/files/reveal", {"path": "00 Inbox/Отчёт.docx"})
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(seen["revealed"].resolve(), made.resolve())
+
     def test_token_required(self):
         code, _ = self.req("/api/now", tok=False)
         self.assertEqual(code, 401)

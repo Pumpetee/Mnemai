@@ -50,15 +50,51 @@ DEFAULT_CLIENTS = [
         via="mcp",
     ),
     # Nothing is cut out by default: money, health and private are hidden from an AI only when the owner ticks it
-    # (decided 23.10.2026). Every AI may drop new facts into the inbox, the owner sorts them.
-    Client("chatgpt", "ChatGPT", scopes=["profile", "rules", "projects", "cards", "decisions"], via="api"),
-    Client("opencode", "OpenCode Go", scopes=["profile", "rules", "projects", "cards", "decisions"], via="api"),
-    Client("gemini", "Gemini", scopes=["profile", "rules", "cards"], via="api"),
-    Client("openrouter", "OpenRouter", scopes=["profile", "rules", "projects", "cards", "decisions"], via="api"),
-    Client("deepseek", "DeepSeek", scopes=["profile", "rules", "projects", "cards", "decisions"], via="api"),
-    Client("yandex", "YandexGPT", scopes=["profile", "rules", "projects", "cards", "decisions"], via="api"),
+    # (decided 23.10.2026). Every AI may drop new facts into the inbox, the owner sorts them. Cloud AIs also READ
+    # the inbox and notes by default (24.11.2026) — writing stays on the inbox only.
+    Client(
+        "chatgpt",
+        "ChatGPT",
+        scopes=["profile", "rules", "projects", "cards", "decisions", "inbox", "notes"],
+        via="api",
+    ),
+    Client(
+        "opencode",
+        "OpenCode Go",
+        scopes=["profile", "rules", "projects", "cards", "decisions", "inbox", "notes"],
+        via="api",
+    ),
+    Client("gemini", "Gemini", scopes=["profile", "rules", "cards", "inbox", "notes"], via="api"),
+    Client(
+        "openrouter",
+        "OpenRouter",
+        scopes=["profile", "rules", "projects", "cards", "decisions", "inbox", "notes"],
+        via="api",
+    ),
+    Client(
+        "deepseek",
+        "DeepSeek",
+        scopes=["profile", "rules", "projects", "cards", "decisions", "inbox", "notes"],
+        via="api",
+    ),
+    Client(
+        "yandex",
+        "YandexGPT",
+        scopes=["profile", "rules", "projects", "cards", "decisions", "inbox", "notes"],
+        via="api",
+    ),
     Client("cursor", "Cursor", scopes=["rules", "projects"], via="mcp"),
 ]
+
+# scopes облачных ИИ до 24.11.2026: если владелец ничего не правил вручную, мягкая миграция добавляет inbox/notes
+_OLD_CLOUD_SCOPES = {
+    "chatgpt": ["profile", "rules", "projects", "cards", "decisions"],
+    "opencode": ["profile", "rules", "projects", "cards", "decisions"],
+    "gemini": ["profile", "rules", "cards"],
+    "openrouter": ["profile", "rules", "projects", "cards", "decisions"],
+    "deepseek": ["profile", "rules", "projects", "cards", "decisions"],
+    "yandex": ["profile", "rules", "projects", "cards", "decisions"],
+}
 
 
 def _file(vault: Vault):
@@ -73,6 +109,7 @@ def load_clients(vault: Vault) -> dict[str, Client]:
     if not isinstance(data, list):  # unreadable: the safe defaults, never «everyone sees everything»
         return {c.id: Client(**asdict(c)) for c in DEFAULT_CLIENTS}
     out = {}
+    defaults = {d.id: d for d in DEFAULT_CLIENTS}
     for item in data:
         known = {k: v for k, v in item.items() if k in Client.__dataclass_fields__}
         c = Client(**known)
@@ -81,6 +118,9 @@ def load_clients(vault: Vault) -> dict[str, Client]:
                 c.scopes.append("cards")
             if "projects" in c.write_scopes and "cards" not in c.write_scopes:
                 c.write_scopes.append("cards")
+        if c.id in _OLD_CLOUD_SCOPES and c.scopes == _OLD_CLOUD_SCOPES[c.id]:
+            # владелец ничего не правил: мягкая миграция — облачный ИИ получает чтение inbox/notes как в новых
+            c.scopes = list(defaults[c.id].scopes)
         out[c.id] = c
     for d in DEFAULT_CLIENTS:  # a client added in a later version gets its own defaults
         if d.id not in out:

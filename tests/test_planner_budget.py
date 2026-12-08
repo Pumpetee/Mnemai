@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("MNEMA_HOME", tempfile.mkdtemp())
 
+from mnema.chat import model_rank as MR  # noqa: E402
 from mnema.chat import planner as PL, providers as PR  # noqa: E402
 from mnema.memory import init_vault  # noqa: E402
 from mnema.vault import Vault  # noqa: E402
@@ -58,17 +59,21 @@ class EconomyAndBudget(unittest.TestCase):
         with patch.object(PR, "status", lambda vault: STATUS):
             plans = PL.fallback_plans(v, "Напиши письмо клиенту", economy=True)
         strong = {s["model"] for p in plans for s in p["steps"] if s["role"] in ("Критик", "Проверка")}
-        others = {s["model"] for p in plans for s in p["steps"] if s["role"] not in ("Критик", "Проверка")}
+        others = {s["model"] for p in plans for s in p["steps"] if s["role"] not in ("Критик", "Проверка", "Финал")}
         self.assertTrue(strong)
-        self.assertTrue(any("openrouter" in m for m in strong))  # критика/проверка — сильная модель
-        self.assertFalse([m for m in others if "openrouter" in m], others)
+        # критика/проверка — класс strong/top (исполнителя выбирает база бенчмарков, а не имя модели)
+        for model in strong:
+            self.assertIn(MR.klass(model.split(":", 1)[1]), ("strong", "top"), model)
+        self.assertFalse(any("deepseek-flash" in m for m in strong))
+        # обычные шаги не берут сильные модели: ступень «2× дороже дешёвого шага» их отсекает
+        self.assertFalse([m for m in others if "opus" in m], others)
 
-    def test_quality_still_has_more_steps_than_fast(self):
+    def test_quality_still_has_more_steps_than_cheap(self):
         v = _vault()
         with patch.object(PR, "status", lambda vault: STATUS):
             plans = PL.fallback_plans(v, "Сделай отчёт", economy=True)
-        self.assertGreater(len(plans[2]["steps"]), len(plans[0]["steps"]))
-        self.assertEqual(len(plans[2]["steps"]), 5)
+        self.assertGreater(len(plans[3]["steps"]), len(plans[1]["steps"]))
+        self.assertEqual(len(plans[3]["steps"]), 6)  # 5 + «Сохранить результат» (обязательный шаг не сливается)
 
     def test_recommended_budget_covers_the_cheap_quality_plan(self):
         v = _vault()
@@ -140,19 +145,16 @@ class EconomyAndBudget(unittest.TestCase):
         self.assertFalse(plan["budget"]["fit"])
         self.assertGreater(plan["budget"]["min_usd"], 0.00001)
 
-    def test_propose_fits_every_variant_into_the_owner_budget(self):
+    def test_propose_has_no_money_fields(self):
         v = _vault()
         with (
             patch.object(PR, "status", lambda vault: STATUS),
             patch.object(PR, "complete", side_effect=RuntimeError("нет сети")),
         ):
             plans = PL.propose(v, "Составь чек-лист по безопасности Linux", budget=0.05, economy=True)
-        self.assertEqual(len(plans), 3)
+        self.assertEqual(len(plans), 4)
         for plan in plans:
-            self.assertTrue(plan["budget"]["fit"], (plan["id"], plan["budget"], plan["estimate"]))
-            self.assertLessEqual(plan["estimate"]["cost_min"], 0.05 + 1e-9)
-            self.assertTrue(plan["economy"])
-            self.assertGreater(plan["budget"]["recommended"], 0)
+            self.assertNotIn("budget", plan)  # деньги из «Схемы» убраны: смета — только время и токены
 
     def test_propose_is_economy_by_default(self):
         v = _vault()
@@ -161,18 +163,19 @@ class EconomyAndBudget(unittest.TestCase):
             patch.object(PR, "complete", side_effect=RuntimeError("нет сети")),
         ):
             plans = PL.propose(v, "Объясни, что такое MCP")
-        self.assertTrue(all(p["economy"] for p in plans))
-        self.assertGreater(plans[0]["budget"]["recommended"], 0)
+        self.assertEqual(len(plans), 4)
+        self.assertTrue(all("economy" not in p for p in plans))  # экономия больше не выводится
+        self.assertTrue(all("budget" not in p for p in plans))  # и бюджет тоже
 
-    def test_propose_marks_a_budget_that_is_too_small(self):
+    def test_propose_ignores_a_small_budget_parameter(self):
         v = _vault()
         with (
             patch.object(PR, "status", lambda vault: STATUS),
             patch.object(PR, "complete", side_effect=RuntimeError("нет сети")),
         ):
             plans = PL.propose(v, "Составь длинный отчёт", budget=0.0005, economy=True)
-        self.assertFalse(plans[2]["budget"]["fit"])
-        self.assertGreater(plans[2]["budget"]["min_usd"], 0.0005)
+        self.assertEqual(len(plans), 4)  # параметр игнорируется, ошибки нет
+        self.assertTrue(all("budget" not in p for p in plans))
 
 
 if __name__ == "__main__":

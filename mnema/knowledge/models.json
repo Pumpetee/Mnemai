@@ -1,0 +1,469 @@
+{
+  "_format": "Каталог качества моделей, независимый от провайдера. «models»: ключ — канонический id модели (mnema/chat/model_rank.canonical), значения: class — top/strong/medium/cheap/special; roles — для каких ролей схемы подходит (planner/critic/final/draft/routine); aliases — другие написания этого же id. «providers»: значения по умолчанию для провайдеров, когда их API не отдаёт метаданные: tools — поддерживает ли вызов инструментов, ctx — контекст в токенах (0 — неизвестно).",
+  "models": {
+    "claude-opus-4.5": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": [
+        "claude-opus-4-5",
+        "claude-opus-4-1-20250805"
+      ]
+    },
+    "claude-opus-5": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": [
+        "claude-5-opus"
+      ]
+    },
+    "claude-sonnet-4.5": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": [
+        "claude-sonnet-4-5"
+      ]
+    },
+    "claude-haiku-4.5": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": [
+        "claude-haiku-4-5"
+      ]
+    },
+    "gpt-5": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": [
+        "gpt-5-high"
+      ]
+    },
+    "gpt-5-mini": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "gpt-4o": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "gpt-4.1": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "gpt-4.1-mini": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "gpt-4o-mini": {
+      "class": "cheap",
+      "roles": [
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "o3": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "o3-mini": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "o4": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "o4-mini": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "gemini-2.5-pro": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "gemini-2.5-flash": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "gemini-3-pro": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "gemini-2.0-flash": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "gemini-2.0-flash-lite": {
+      "class": "cheap",
+      "roles": [
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "deepseek-chat": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine",
+        "planner"
+      ],
+      "aliases": [
+        "deepseek-v3",
+        "deepseek-v3-0324"
+      ]
+    },
+    "deepseek-reasoner": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": [
+        "deepseek-r1"
+      ]
+    },
+    "deepseek-flash": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "deepseek-v4-pro": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "qwen-max": {
+      "class": "top",
+      "roles": [
+        "critic",
+        "final"
+      ],
+      "aliases": []
+    },
+    "qwen2.5-72b": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": [
+        "qwen2.5-72b-instruct"
+      ]
+    },
+    "qwen3-32b": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "qwen3-coder": {
+      "class": "special",
+      "roles": [],
+      "aliases": []
+    },
+    "llama-3.3-70b": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": [
+        "llama-3.3-70b-instruct"
+      ]
+    },
+    "llama-4-maverick": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "llama-3.2-3b": {
+      "class": "cheap",
+      "roles": [
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "grok-3": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "grok-3-mini": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "kimi-k2": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "mistral-large": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "final",
+        "draft"
+      ],
+      "aliases": [
+        "mistral-large-2411",
+        "mistral-large-2407"
+      ]
+    },
+    "mistral-small": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": [
+        "mistral-small-2503"
+      ]
+    },
+    "mistral-nemo": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "command-a": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": [
+        "command-a-03-2025"
+      ]
+    },
+    "nova-pro": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": []
+    },
+    "nova-lite": {
+      "class": "cheap",
+      "roles": [
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "nova-micro": {
+      "class": "cheap",
+      "roles": [
+        "routine"
+      ],
+      "aliases": []
+    },
+    "gemma-3-27b": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "gemma-3-12b": {
+      "class": "cheap",
+      "roles": [
+        "routine",
+        "planner"
+      ],
+      "aliases": []
+    },
+    "phi-4": {
+      "class": "medium",
+      "roles": [
+        "draft",
+        "routine"
+      ],
+      "aliases": []
+    },
+    "glm-4.5": {
+      "class": "strong",
+      "roles": [
+        "critic",
+        "draft"
+      ],
+      "aliases": [
+        "glm-4.5-air"
+      ]
+    },
+    "scaledown-extract": {
+      "class": "special",
+      "roles": [],
+      "aliases": [
+        "scaledown/extract",
+        "extract"
+      ]
+    },
+    "scaledown-summarize": {
+      "class": "special",
+      "roles": [],
+      "aliases": [
+        "scaledown/summarize",
+        "summarize"
+      ]
+    }
+  },
+  "providers": {
+    "openrouter": {
+      "tools": true,
+      "ctx": 0
+    },
+    "anthropic": {
+      "tools": true,
+      "ctx": 200000
+    },
+    "openai": {
+      "tools": true,
+      "ctx": 128000
+    },
+    "gemini": {
+      "tools": true,
+      "ctx": 1048576
+    },
+    "deepseek": {
+      "tools": true,
+      "ctx": 65536
+    },
+    "harness": {
+      "tools": true,
+      "ctx": 65536
+    },
+    "claude_code": {
+      "tools": true,
+      "ctx": 200000
+    },
+    "codex": {
+      "tools": true,
+      "ctx": 128000
+    },
+    "cursor": {
+      "tools": true,
+      "ctx": 128000
+    },
+    "yandex": {
+      "tools": true,
+      "ctx": 32768
+    },
+    "opencode_go": {
+      "tools": true,
+      "ctx": 128000
+    },
+    "local": {
+      "tools": true,
+      "ctx": 8192
+    },
+    "ollama": {
+      "tools": true,
+      "ctx": 8192
+    },
+    "strata": {
+      "tools": true,
+      "ctx": 8192
+    },
+    "harness_api": {
+      "tools": true,
+      "ctx": 65536
+    }
+  }
+}

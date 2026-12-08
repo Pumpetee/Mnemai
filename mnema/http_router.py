@@ -138,7 +138,21 @@ def _get_prompts(vault: Vault, ctx: Ctx):
 def _get_plan_models(vault: Vault, ctx: Ctx):
     from .chat import planner as PL
 
-    return ok({"models": PL.models_table(vault)})
+    rows = PL.available(vault)
+    recommended = PL.recommended_planners(rows) if rows else {}
+    return ok(
+        {
+            "models": PL.models_table(vault),
+            "recommended": recommended,  # {auto, cheap, normal, quality} — по модели на режим
+            "recommended_auto": recommended.get("auto"),  # обратная совместимость
+        }
+    )
+
+
+def _get_repair_masters(vault: Vault, ctx: Ctx):
+    from . import repair as RP
+
+    return ok(RP.masters(vault))  # masters + note + tier: почему показаны именно эти модели
 
 
 def _get_models(vault: Vault, ctx: Ctx):
@@ -528,7 +542,7 @@ def _post_plan_propose(vault: Vault, ctx: Ctx):
     from .chat import planner as PL
 
     p = ctx.params
-    budget = p["budget"]
+    budget = p.get("budget")
     if budget is not None:
         try:
             budget = float(budget)
@@ -539,10 +553,11 @@ def _post_plan_propose(vault: Vault, ctx: Ctx):
             "plans": PL.propose(
                 vault,
                 p["task"].strip(),
-                p["chat"] or "",
-                p["planner"] or "auto",
+                p.get("chat") or "",
+                p.get("planner") or "auto",
                 budget=budget,
-                economy=p["economy"],
+                economy=p.get("economy", True),
+                mode=p.get("mode") or "auto",
             )
         }
     )
@@ -568,6 +583,35 @@ def _post_plan_run(vault: Vault, ctx: Ctx):
         CH.save_chat(vault, chat)
         cid = chat["id"]
     return ok(PL.run(vault, cid, plan))
+
+
+def _post_repair_start(vault: Vault, ctx: Ctx):
+    from . import repair as RP
+
+    p = ctx.params
+    return ok(RP.start(vault, p["model"], collect=p.get("collect"), ask_each=p.get("ask_each", True)))
+
+
+def _post_repair_fix(vault: Vault, ctx: Ctx):
+    from . import repair as RP
+
+    try:
+        return ok(RP.fix(vault, ctx.params["chat"]))
+    except RP.RepairState as e:
+        return err(409, str(e))
+    except KeyError:
+        return err(400, "нет такого чата")
+
+
+def _post_repair_decline(vault: Vault, ctx: Ctx):
+    from . import repair as RP
+
+    try:
+        return ok(RP.decline(vault, ctx.params["chat"]))
+    except RP.RepairState as e:
+        return err(409, str(e))
+    except KeyError:
+        return err(400, "нет такого чата")
 
 
 def _post_chat_redo(vault: Vault, ctx: Ctx):
@@ -687,7 +731,11 @@ def _post_files(vault: Vault, ctx: Ctx):
 
     raw = ctx.params["path"].strip()
     try:
-        fpath = Path(raw).expanduser().resolve()
+        fpath = Path(raw).expanduser()
+        if not fpath.is_absolute():
+            # путь из результата схемы приходит относительно памяти: «00 Inbox/Отчёт.docx»
+            fpath = vault.root / fpath
+        fpath = fpath.resolve()
     except (OSError, RuntimeError, ValueError):
         return err(400, "Не поняла путь к файлу")
     if not fpath.exists():
@@ -747,6 +795,33 @@ def _post_providers_models(vault: Vault, ctx: Ctx):
             PR.note_problem(vault, p["id"], msg)
         return ok({"ok": False, "error": msg, "providers": PR.status(vault)})
     return ok({"ok": True, "models": ids, "providers": PR.status(vault)})
+
+
+def _post_providers_harness_login(vault: Vault, ctx: Ctx):
+    """«Войти в аккаунт DeepSeek»: вход выполняется в веб-приложении DSH — открываем его на свободном порту."""
+    return ok(PR.harness_login())
+
+
+def _post_providers_subscriptions(vault: Vault, ctx: Ctx):
+    """«Сканировать мои ИИ»: включаем поиск подписок/CLI и в фоне проверяем, что найденное действительно
+    отвечает — чтобы в списке не появлялась нерабочая модель. Ответ отдаём сразу, проверка идёт следом."""
+    import threading
+
+    from .agent import profile as P
+
+    enabled = bool(ctx.params["enabled"])
+    P.save(vault, {"subscriptions_on": enabled})
+    if enabled:
+
+        def probe() -> None:
+            for pid in sorted(PR.SUBSCRIPTIONS):
+                try:
+                    PR.check(vault, pid)  # a real tiny request: marks a broken sign-in as a problem
+                except Exception:  # noqa: BLE001 — a probe must never break the scan
+                    continue
+
+        threading.Thread(target=probe, daemon=True, name="subscriptions-probe").start()
+    return ok({"providers": PR.status(vault)})
 
 
 def _post_telegram(vault: Vault, ctx: Ctx):
@@ -842,6 +917,9 @@ def _post_agent(vault: Vault, ctx: Ctx):
             "pc_access",
             "tool_folders",
             "tools_ask",
+            "mcp_ask",
+            "subscriptions_on",
+            "animations",
             "memory_on",
             "memory_asked",
         )
@@ -1406,6 +1484,7 @@ GET_ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/ach", _get_ach, RequestSchema()),
     Route("GET", "/api/prompts", _get_prompts, RequestSchema(), response_schema=ResponseSchema("object", ("prompts",))),
     Route("GET", "/api/plan/models", _get_plan_models, RequestSchema(), ResponseSchema("object", ("models",))),
+    Route("GET", "/api/repair/masters", _get_repair_masters, RequestSchema(), ResponseSchema("object", ("masters",))),
     Route("GET", "/api/models", _get_models, RequestSchema(), ResponseSchema("object", ("providers", "default_model"))),
     Route(
         "GET",
@@ -1629,6 +1708,27 @@ POST_ROUTES: tuple[Route, ...] = (
         ),
     ),
     Route("POST", "/api/plan/run", _post_plan_run, RequestSchema(body=fields(plan=("any", None), chat=("str", "")))),
+    Route(
+        "POST",
+        "/api/repair/start",
+        _post_repair_start,
+        RequestSchema(body=fields(model=("str", ""), collect=("any", None), ask_each=("bool", True))),
+        response_schema=ResponseSchema("object", ("chat", "folder", "files")),
+    ),
+    Route(
+        "POST",
+        "/api/repair/fix",
+        _post_repair_fix,
+        RequestSchema(body=fields(chat=("str", ""))),
+        response_schema=ResponseSchema("object", ("chat", "phase")),
+    ),
+    Route(
+        "POST",
+        "/api/repair/decline",
+        _post_repair_decline,
+        RequestSchema(body=fields(chat=("str", ""))),
+        response_schema=ResponseSchema("object", ("chat", "phase")),
+    ),
     Route("POST", "/api/chat/redo", _post_chat_redo, RequestSchema(body=fields(chat=("str", ""), web=("bool", True)))),
     Route(
         "POST",
@@ -1737,6 +1837,20 @@ POST_ROUTES: tuple[Route, ...] = (
     Route("POST", "/api/providers/codex_login", _post_providers_codex_login, RequestSchema()),
     Route("POST", "/api/providers/check", _post_providers_check, RequestSchema(body=fields(id=("str", "")))),
     Route("POST", "/api/providers/models", _post_providers_models, RequestSchema(body=fields(id=("str", "")))),
+    Route(
+        "POST",
+        "/api/providers/harness_login",
+        _post_providers_harness_login,
+        RequestSchema(),
+        ResponseSchema("object"),
+    ),
+    Route(
+        "POST",
+        "/api/providers/subscriptions",
+        _post_providers_subscriptions,
+        RequestSchema(body=fields(enabled=("bool", False))),
+        response_schema=ResponseSchema("object", ("providers",)),
+    ),
     Route("POST", "/api/telegram", _post_telegram, RequestSchema(), raw_body=True),
     Route(
         "POST", "/api/compare", _post_compare, RequestSchema(body=fields(question=("str", ""), models=("any", None)))

@@ -119,6 +119,7 @@ do="rotate" — повернуть pages на angle="90", "180" или "270"; do
 ```mnema make_document path="полный путь к .pdf, .docx или .xlsx"
 содержимое в Markdown: заголовки #, списки -, таблицы |…|
 ```
+(если нужно несколько листов/вкладок в .xlsx — создай все)
 ```mnema remember where="card:Тема"
 одна строка, которую записать в память
 ```
@@ -322,7 +323,8 @@ def _mcp_args(rest: str, body: str) -> dict:
 def _mcp_block(raw_tool: str, rest: str, body: str, start: int, end: int) -> dict | None:
     """A direct MCP tool block (```mnema memory_context …) or a bare mcp_call block."""
     if raw_tool == "mcp_call":
-        name = dict(ARG_RE.findall(rest or "")).get("name", "").strip()
+        d = dict(ARG_RE.findall(rest or ""))
+        name = (d.get("name") or d.get("tool") or "").strip()  # tool=… — то же имя в другом написании
     elif raw_tool in mcp_tool_names():
         name = raw_tool
     else:
@@ -402,11 +404,15 @@ def parse(text: str) -> dict | None:
             key = POSITIONAL.get(tool)
             if value and key:
                 call[key] = value
-        call.update(tool=tool, body=(m.group(3) or "").rstrip("\n"), start=m.start(), end=m.end())
         if tool == "mcp_call":
-            name = str(call.get("name") or "").strip()
-            call["args"] = _mcp_args(rest, call.get("body") or "")
+            # имя инструмента — аргумент: name="…" или tool="…" (до call.update, пока «tool» ещё аргумент)
+            name = str(call.get("name") or call.get("tool") or "").strip()
+            body = (m.group(3) or "").rstrip("\n")
+            call.update(tool=tool, body=body, start=m.start(), end=m.end())
+            call["args"] = _mcp_args(rest, body)
             call["name"] = name
+            return call
+        call.update(tool=tool, body=(m.group(3) or "").rstrip("\n"), start=m.start(), end=m.end())
         return call
     m = BARE_RE.search(text or "")
     if m:
@@ -426,6 +432,22 @@ def before(text: str, call: dict) -> str:
 
 
 # ---------------------------------------------------------------- where it may act
+
+
+_MEMORY_SYSTEM_PATHS = (
+    re.compile(r"^00[ /\\]?Inbox[ /\\]Inbox\.md$", re.I),
+    re.compile(r"^10[ /\\]Now\.md$", re.I),
+    re.compile(r"^70[ /\\]Memory[ /\\]Index\.md$", re.I),
+    re.compile(r"^Profile\.md$", re.I),
+    re.compile(r"^Rules\.md$", re.I),
+    re.compile(r"^90[ /\\]System[ /\\]Journal[ /\\]", re.I),
+    re.compile(r"^70[ /\\]Memory[ /\\]Cards[ /\\]", re.I),
+)
+
+
+def _is_memory_system(rel: str) -> bool:
+    """Системные файлы памяти нельзя перезаписывать инструментами — только remember."""
+    return any(pat.search(rel) for pat in _MEMORY_SYSTEM_PATHS)
 
 
 class Refused(ValueError):
@@ -1493,6 +1515,33 @@ def _mcp_run(vault: Vault, call: dict, client: str = "owner") -> tuple[str, str,
     return shown, f"Вызвала MCP {name}", ""
 
 
+def _find_span(text: str, old: str) -> tuple[int, int] | None:
+    """Позиция старого куска в тексте: сначала точное совпадение, затем — совпадение без пробелов
+    (отступы модели часто отличаются). Применяется, только если нормализованное совпадение единственное."""
+    idx = text.find(old)
+    if idx >= 0:
+        return idx, idx + len(old)
+    compact_old = re.sub(r"\s+", "", old)
+    compact_text = re.sub(r"\s+", "", text)
+    start = compact_text.find(compact_old)
+    if start < 0 or not compact_old or compact_text.find(compact_old, start + 1) >= 0:
+        return None  # нет или несколько совпадений — без уникальности не применяем
+    begin = end = None
+    pos = 0
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            continue
+        if pos == start:
+            begin = i
+        pos += 1
+        if pos == start + len(compact_old):
+            end = i + 1
+            break
+    if begin is None or end is None:
+        return None
+    return begin, end
+
+
 def run(vault: Vault, call: dict, client: str = "owner") -> tuple[str, str, str]:
     """Do an approved action: (result for the model, line for the owner, path or "")."""
     t = call["tool"]
@@ -1563,6 +1612,8 @@ def run(vault: Vault, call: dict, client: str = "owner") -> tuple[str, str, str]
             raise Refused(
                 "так пишутся только текстовые файлы (.md, .txt, .csv, .json, .html); документы — make_document"
             )
+        if _is_memory_system(in_vault(vault, p) or ""):
+            raise Refused("это системный файл памяти: используй инструмент remember")
         existed = p.exists()
         _write_bytes(
             vault,
@@ -1575,39 +1626,60 @@ def run(vault: Vault, call: dict, client: str = "owner") -> tuple[str, str, str]
     if t == "edit_pdf":
         return _edit_pdf(vault, client, call, p)
     if t == "edit_file":
+        if _is_memory_system(in_vault(vault, p) or ""):
+            raise Refused("это системный файл памяти: используй инструмент remember")
         if not p.is_file():
             raise Refused("такого файла нет")
         pairs = re.findall(r"<<<\n?(.*?)\n?===\n?(.*?)\n?>>>", call.get("body", ""), re.S)
         ext = p.suffix.lower()
         if ext == ".docx":
             if not pairs:
-                raise Refused("не понятно, что на что заменить: нужен блок <<< … === … >>>")
+                raise Refused(
+                    "не понятно, что на что заменить: нужен блок <<< … === … >>>; либо используй write_file "
+                    "для полной перезаписи"
+                )
             data, n = docx_replace(p.read_bytes(), pairs)
             if not n:
-                raise Refused("такого текста в документе нет — прочитай файл и возьми текст точно")
+                raise Refused(
+                    "такого текста в документе нет — прочитай файл заново и возьми текст точно, либо используй "
+                    "write_file для полной перезаписи"
+                )
             _write_bytes(vault, client, p, data, f"изменён документ {p.name}")
             return f"Готово: {p} (замен: {n})", f"Изменила документ {p}", str(p)
         if ext in (".xlsx", ".xlsm"):
             data, n = xlsx_edit(p, call.get("body", ""), pairs)
             if not n:
-                raise Refused("нечего менять: нужны строки вида Лист1!B3 = 1500 или блок <<< … === … >>>")
+                raise Refused(
+                    "нечего менять: нужны строки вида Лист1!B3 = 1500 или блок <<< … === … >>>; либо используй "
+                    "write_file для полной перезаписи"
+                )
             _write_bytes(vault, client, p, data, f"изменена таблица {p.name}")
             return f"Готово: {p} (изменено ячеек: {n})", f"Изменила таблицу {p}", str(p)
         if not pairs:
-            raise Refused("не понятно, что на что заменить: нужен блок <<< … === … >>>")
+            raise Refused(
+                "не понятно, что на что заменить: нужен блок <<< … === … >>>; либо используй write_file "
+                "для полной перезаписи"
+            )
         old, new = pairs[0]
         from ..vault import read_text
 
         cur = read_text(p)
-        if old not in cur:
-            raise Refused("такого куска в файле нет — прочитай файл и возьми текст точно")
-        _write_bytes(vault, client, p, cur.replace(old, new, 1).encode("utf-8"), f"изменён файл {p.name}")
+        span = _find_span(cur, old)
+        if span is None:
+            raise Refused(
+                "такого куска в файле нет — прочитай файл заново и возьми текст точно, либо используй write_file "
+                "для полной перезаписи"
+            )
+        begin, end = span
+        _write_bytes(vault, client, p, (cur[:begin] + new + cur[end:]).encode("utf-8"), f"изменён файл {p.name}")
         return f"Готово: {p}", f"Изменила файл {p}", str(p)
     if t == "make_document":
         ext = p.suffix.lower()
         if ext not in DOC_EXT:
             raise Refused("документ может быть .pdf, .docx, .xlsx, .html, .md, .txt или .csv")
-        p = _free_name(p)
+        # replace=True — шаг схемы перезаписывает свой же документ, а не плодит «отчёт (2).pdf»
+        if not call.get("replace"):
+            p = _free_name(p)
         body = call.get("body", "")
         if ext == ".docx":
             data = docx_bytes(body)

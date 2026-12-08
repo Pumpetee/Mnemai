@@ -29,18 +29,21 @@ def _linux_webengine_flags(configured: str) -> str:
     hundreds of megabytes a minute on a window nobody touches. The reduced-motion flag makes the interface stop
     endless animations (see app.css), while a custom GPU setup without --disable-gpu is left as it is.
     """
-    flags = configured.strip()
-    if "--disable-gpu" not in flags:
-        return flags
-    if "--force-prefers-reduced-motion" not in flags:
-        flags = (flags + " --force-prefers-reduced-motion").strip()
-    return flags
+    # reduced-motion больше не форсируется: CSS-экономию включает класс .calm по настройке владельца,
+    # поэтому анимации на нормальной машине (и при желании здесь) работают полностью
+    return configured.strip()
 
 
 if sys.platform.startswith("linux"):
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = _linux_webengine_flags(
         os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
     )
+
+# флаг считаем ПОСЛЕ того, как проставили флаги по умолчанию: иначе он всегда false и «экономия анимаций»
+# (а значит и защита от нагрева/утечки в софт-рендере) не включается
+SOFTWARE_RENDER = sys.platform.startswith("linux") and "--disable-gpu" in os.environ.get(
+    "QTWEBENGINE_CHROMIUM_FLAGS", ""
+)
 
 import webview
 from PIL import Image, ImageDraw
@@ -55,6 +58,26 @@ from .vault import Vault
 from .fsutil import read_json, write_json
 
 APP = "Mnemai"
+
+
+def _code_stamp() -> str:
+    """Отпечаток загруженного кода (максимальный mtime ключевых файлов): по нему сразу видно,
+    работает ли ещё старая сборка после правок."""
+    import time
+
+    pkg = Path(__file__).resolve().parent
+    files = [
+        pkg / "chat" / "planner.py",
+        pkg / "chat" / "tools.py",
+        pkg / "ui" / "js" / "41-plan.js",
+        pkg / "ui" / "css" / "app.css",
+        pkg / "desktop.py",
+    ]
+    mtimes = [f.stat().st_mtime for f in files if f.exists()]
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(max(mtimes, default=0)))
+
+
+CODE_STAMP = _code_stamp()
 
 
 # ---------------------------------------------------------------- small helpers
@@ -368,6 +391,8 @@ class App:
             "demo": bool(cfg.get("demo")),
             "autostart": autostart_enabled(),
             "desktop": True,
+            "code": CODE_STAMP,  # какая сборка отвечает: сравнить с mtime файлов репозитория
+            "software_render": SOFTWARE_RENDER,  # Linux без GPU: анимации по настройке «экономно»
             "on_close": cfg.get("on_close", "ask"),
         }
 

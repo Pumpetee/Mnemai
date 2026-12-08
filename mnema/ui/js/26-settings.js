@@ -603,7 +603,11 @@ async function viewSettings(arg) {
   {
     $("#st").innerHTML = `
     ${modelHero(ms, allModels, prof.default_model || ms.default_model)}
-    <div class="card" data-sec="ai" id="c-prov"><h2>${tr("Модели")}<span class="hint">${tr("с какими ИИ говорить в Mnemai")}</span></h2><div class="aigrp aipaid">${tr("Платные")}<span class="hint">${tr("работают через интернет: платишь компании, чей это ИИ")}</span></div><div class="aisub">${tr("По подписке")}<span class="hint">${tr("та, что уже оплачена у компании")}</span></div><div class="aigrid">${ms.providers
+    <div class="card" data-sec="ai" id="c-prov"><h2>${tr("Модели")}<span class="hint">${tr("с какими ИИ говорить в Mnemai")}</span></h2>${
+      !prof.subscriptions_on
+        ? `<div class="subsban"><div><b>${tr("Подписки и CLI не подключены")}</b><span>${tr("Claude по подписке, ChatGPT/Codex, DeepSeek Harness, OpenCode Go появятся после подключения")}</span></div><button class="btn l sm" id="subsgo">${tr("Подключить подписки")}</button></div>`
+        : `<div class="subsban on"><div><b>${tr("Подписки и CLI подключены")}</b><span>${tr("Mnemai сама находит Claude Code, Codex, DeepSeek Harness и OpenCode Go")}</span></div><button class="btn sm" id="subsoff">${tr("Отключить")}</button></div>`
+    }<div class="aigrp aipaid">${tr("Платные")}<span class="hint">${tr("работают через интернет: платишь компании, чей это ИИ")}</span></div><div class="aisub">${tr("По подписке")}<span class="hint">${tr("та, что уже оплачена у компании")}</span></div><div class="aigrid">${ms.providers
       .filter((x) => isSubscription(x))
       .map((x, n) => provTile(x, n))
       .join(
@@ -656,7 +660,8 @@ async function viewSettings(arg) {
     </div>${
       APP.desktop
         ? `<div class="card" data-sec="app" id="c-app"><div class="set"><b>Запуск</b><div class="tg" style="padding:0;border:0"><button class="sw ${APP.autostart ? "on" : ""}" id="autos"></button><div><b>Вместе с Windows</b><p>Учится в фоне, окно не открывает.</p></div></div></div>
-    <div class="set"><b>Крестик окна</b><div>${seg("onclose", { ask: "спрашивать", tray: "сворачивать в трей", quit: "закрывать" }, APP.on_close || "ask")}</div></div></div>`
+    <div class="set"><b>Крестик окна</b><div>${seg("onclose", { ask: "спрашивать", tray: "сворачивать в трей", quit: "закрывать" }, APP.on_close || "ask")}</div></div>
+    <div class="set"><b>Анимации</b><div>${seg("animations", { auto: "авто", full: "всегда", economy: "экономить" }, prof.animations || "auto")}<p class="hint">${tr("«Авто» экономит анимации там, где компьютер рисует окно без видеокарты (иначе окно тормозит и ест память). «Всегда» — крутить всё, как на обычном компьютере.")}</p></div></div></div>`
         : ""
     }`;
     $$("#st [data-seg]").forEach((sg) =>
@@ -670,6 +675,14 @@ async function viewSettings(arg) {
               APP = await post("/api/app/close_pref", { value: v });
               toast("Сохранено");
             } else if (k === "gender") await save({ gender: v }, "Сохранено");
+            else if (k === "animations") {
+              await save({ animations: v }, "Сохранено");
+              document.documentElement.classList.toggle(
+                "calm",
+                v === "economy" || (v === "auto" && !!APP.software_render),
+              );
+            } else if (k === "mcpask")
+              await save({ mcp_ask: v }, v === "never" ? "Полный доступ: MCP-инструменты без вопросов" : "Сохранено");
             else await save({ simple: { [k]: v } }, "Сохранено");
             again();
           }),
@@ -872,6 +885,33 @@ async function viewSettings(arg) {
         again();
       };
     bindTiles();
+    // «Подключить подписки»: только после нажатия Mnemai ищет и показывает ИИ по подписке/CLI
+    const subGo = $("#subsgo");
+    if (subGo)
+      subGo.onclick = async () => {
+        subGo.disabled = true;
+        try {
+          await post("/api/providers/subscriptions", { enabled: true });
+          await refreshProviders();
+          again();
+        } catch (e) {
+          toast(e.message);
+          subGo.disabled = false;
+        }
+      };
+    const subOff = $("#subsoff");
+    if (subOff)
+      subOff.onclick = async () => {
+        subOff.disabled = true;
+        try {
+          await post("/api/providers/subscriptions", { enabled: false });
+          await refreshProviders();
+          again();
+        } catch (e) {
+          toast(e.message);
+          subOff.disabled = false;
+        }
+      };
     bindProv();
   }
   {
@@ -924,6 +964,7 @@ async function viewSettings(arg) {
       <div class="tg" style="padding:0 0 10px;border:0"><button class="sw ${prof.tools !== false ? "on" : ""}" id="actsw"></button><div><b>${tr("Модель может читать и создавать файлы")}</b><p>${tr("Читать, искать, создавать и править файлы, делать PDF, Word и Excel, записывать в память. В интернет ничего не уходит. Любую запись можно откатить: «Память» → «История».")}</p></div></div>
       <div class="tg" style="padding:0 0 10px;border:0"><button class="sw ${prof.pc_access !== false ? "on" : ""}" id="pcsw"></button><div><b>${tr("Терминал и управление компьютером")}</b><p>${tr("Модель может выполнять команды в терминале этого компьютера: смотреть процессы, железо и сеть, запускать программы, работать с git и файлами вне рабочих папок. Каждая команда — с таймаутом, в журнале «Память» → «История». Выключи, если доступ к системе не нужен.")}</p></div></div>
       <div class="tg" style="padding:0 0 10px;border:0"><button class="sw ${prof.tools_ask ? "on" : ""}" id="actask-sw"></button><div><b>${tr("Спрашивать разрешение на каждое действие")}</b><p>${tr("Выключено: Mnemai делает сразу. Каждая запись всё равно в журнале и откатывается в «Память» → «История».")}</p></div></div>
+      <div class="set"><b>${tr("MCP-инструменты")}</b><div>${seg("mcpask", { each: "спрашивать каждый вызов", chat: "разрешать в разговоре", never: "не спрашивать (полный доступ)" }, prof.mcp_ask || "each")}</div>${prof.mcp_ask === "never" ? `<p class="hint">${tr("Полный доступ: ИИ вызывает MCP-инструменты сам, без вопроса.")}</p>` : `<p class="hint">${tr("mcp_call: каждый вызов, в разговоре или без вопроса. Проверочные прогоны mcp_smoke спрашивают всегда.")}</p>`}</div>
       <div class="set"><b>${tr("Где можно")}</b><div><div class="actfolders"><div class="actf"><span>${tr("Папка памяти")}</span><code data-noi18n>${esc(ACH.folder || "")}</code></div>${(prof.tool_folders || []).map((f, k) => `<div class="actf"><span>${tr("Рабочая папка")}</span><code data-noi18n>${esc(f)}</code><button class="btn g sm" data-actdel="${k}">${tr("Убрать")}</button></div>`).join("")}</div>
       <div class="row" style="margin-top:8px"><input id="actnew" class="inp" style="min-width:320px" placeholder="${tr("папка, где можно работать")}">${window.pywebview ? `<button class="btn l" id="actpick">${tr("Выбрать…")}</button>` : ""}<button class="btn g" id="actadd">${tr("Добавить")}</button></div></div></div></div>
     <div class="card" data-sec="app" id="c-team"><h2>${tr("Дополнительные папки памяти")}${hq("team")}</h2>
@@ -1213,32 +1254,43 @@ const aiStatus = (on, txt, cls = "") => `<span class="aist ${cls}">${on ? "<i></
 const provState = (p) =>
   p.disabled ? "выключено" : p.problem ? "не работает" : p.ready ? "подключено" : "не подключено";
 function provTile(p, n = 0) {
+  const locked = !!p.locked; // подписки не подключены: плитка только с подписью «не подключено»
   const on = p.connected && !p.disabled;
-  const act = p.disabled
+  const act = locked
     ? ""
-    : p.id === "local"
-      ? `<button class="btn g sm" data-lm>${tr(p.ready ? "Другая модель" : "Выбрать и скачать")}</button>`
-      : p.id === "claude_code"
-        ? p.problem
-          ? ""
-          : p.ready
-            ? `<span class="aiok">${tr("работает без ключа")}</span>`
-            : p.found
-              ? `<button class="btn sm" data-cclogin>${tr("Войти")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
-              : `<button class="btn g sm" data-ccinstall>${tr("Как установить")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
-        : p.id === "codex"
-          ? p.ready
-            ? `<span class="aiok">${tr("подписка ChatGPT")}</span>`
-            : p.found
-              ? `<button class="btn sm" data-codexlogin>${tr(p.problem ? "Переподключить ChatGPT" : "Продолжить с ChatGPT")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
-              : `<button class="btn g sm" data-codexinstall>${tr("Как установить Codex")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
-          : `<button class="btn g sm" data-more>${tr(p.needs_key ? (p.connected ? "Сменить ключ" : "Указать ключ") : "Указать адрес")}</button>`;
+    : p.disabled
+      ? ""
+      : p.id === "local"
+        ? `<button class="btn g sm" data-lm>${tr(p.ready ? "Другая модель" : "Выбрать и скачать")}</button>`
+        : p.id === "harness"
+          ? // вход в аккаунт нельзя проверить без запроса: кнопка «Войти» есть всегда, а состояние — подписью
+            `${p.ready && !p.problem ? `<span class="aiok">${tr("вход в аккаунт выполнен")}</span>` : ""}<button class="btn g sm" data-hlogin>${tr("Открыть DeepSeek Harness")}</button>`
+          : p.id === "harness_api"
+            ? `<span class="aiok">${tr("ключ DeepSeek из настроек ИИ")}</span>`
+            : p.id === "claude_code"
+              ? p.problem
+                ? ""
+                : p.ready
+                  ? `<span class="aiok">${tr("работает без ключа")}</span>`
+                  : p.found
+                    ? `<button class="btn sm" data-cclogin>${tr("Войти")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
+                    : `<button class="btn g sm" data-ccinstall>${tr("Как установить")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
+              : p.id === "codex"
+                ? p.ready
+                  ? `<span class="aiok">${tr("подписка ChatGPT")}</span>`
+                  : p.found
+                    ? `<button class="btn sm" data-codexlogin>${tr(p.problem ? "Переподключить ChatGPT" : "Продолжить с ChatGPT")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
+                    : `<button class="btn g sm" data-codexinstall>${tr("Как установить Codex")}</button><button class="btn g sm" data-chk>${tr("Проверить снова")}</button>`
+                : `<button class="btn g sm" data-more>${tr(p.needs_key ? (p.connected ? "Сменить ключ" : "Указать ключ") : "Указать адрес")}</button>`;
   const check = p.problem && !p.disabled ? `<button class="btn sm" data-chk>${tr("Проверить снова")}</button>` : "";
   const off = p.connected
     ? `<button class="btn g sm aioff" data-off="${p.disabled ? 0 : 1}" title="${tr(p.disabled ? "Вернуть этот ИИ в списки моделей" : "Убрать этот ИИ из списков моделей — ключ и настройки останутся")}">${tr(p.disabled ? "Включить" : "Выключить")}</button>`
     : "";
-  const local =
-    p.id === "local" && p.ready
+  // a key field for a provider that is not working yet is shown right away: «куда вставить ключ» must be obvious
+  const showMore = !locked && !p.disabled && (!p.connected || !!p.problem);
+  const local = locked
+    ? ""
+    : p.id === "local" && p.ready
       ? p.models.map((m) => m.name).join(", ")
       : p.id === "claude_code" && !p.ready && !p.problem && !p.disabled
         ? tr(p.found ? "Claude Code найден — войди в свой аккаунт Claude" : "Claude Code не найден на этом компьютере")
@@ -1246,11 +1298,11 @@ function provTile(p, n = 0) {
           ? tr(p.found ? "Подключи подписку ChatGPT" : "Codex App Server не найден на этом компьютере")
           : "";
   const [, c1, c2] = aiLook(p.id, p.name);
-  const cls = p.disabled ? "off" : p.problem ? "bad" : "";
+  const cls = p.disabled ? "off" : p.problem ? "bad" : locked ? "locked" : "";
   return `<div class="aitile ${p.ready ? "on" : ""} ${cls}" data-p="${p.id}" ${p.id === "local" ? 'id="c-local"' : ""} style="--c1:${c1};--c2:${c2};--d:${n * 0.05}s">${aiStatus(p.ready, tr(provState(p)), cls)}
     ${aiMedal(p.id, p.name)}<b>${esc(p.name)}</b><small class="${p.problem && on ? "aiprob" : ""}" ${p.problem && on ? `title="${esc(p.problem)}"` : ""}>${esc(p.problem && on ? p.problem.split(/(?<=[.!])\s/)[0] : local || p.note)}</small>
     <div class="aift">${check}${act}${off}</div>
-    ${p.id === "local" || p.id === "claude_code" || p.id === "codex" ? "" : `<div class="more" hidden>${p.needs_key ? `<input class="inp" type="password" placeholder="${tr("ключ")}" value="${esc(p.key)}" data-k>` : `<input class="inp" placeholder="http://127.0.0.1:11434" value="${esc(p.endpoint)}" data-e>`}<button class="btn sm" data-pk>${tr("Сохранить и найти модели")}</button><button class="btn g sm" data-less>${tr("Отмена")}</button></div>`}</div>`;
+    ${p.id === "local" || p.id === "claude_code" || p.id === "codex" ? "" : `<div class="more" ${showMore ? "" : "hidden"}>${p.needs_key ? `<input class="inp" type="password" placeholder="${tr("ключ")}" value="${esc(p.key)}" data-k>` : `<input class="inp" placeholder="http://127.0.0.1:11434" value="${esc(p.endpoint)}" data-e>`}<button class="btn sm" data-pk>${tr("Сохранить и найти модели")}</button><button class="btn g sm" data-less>${tr("Отмена")}</button></div>`}</div>`;
 }
 function outTile(k, name, note, on, n = 0) {
   const act = `<button class="btn g sm" data-con="${k}">${tr(on ? "Обновить" : "Подключить")}</button>`;
@@ -1287,6 +1339,29 @@ function bindTiles(fetch = true) {
         await post("/api/providers", { id, disabled: b.dataset.off === "1" });
         await refreshProviders();
         viewSettings(SETCUR);
+      }),
+  );
+  $$("[data-hlogin]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        b.disabled = true;
+        b.textContent = tr("открываю…");
+        try {
+          const r = await post("/api/providers/harness_login", {});
+          toast(
+            r.ok
+              ? tr(
+                  "Открыл DeepSeek Harness в браузере. Если попросит — войди в аккаунт, потом нажми «Сканировать мои ИИ»",
+                )
+              : r.error || tr("Не получилось открыть DeepSeek Harness"),
+            9000,
+          );
+        } catch (e) {
+          toast(e.message);
+        } finally {
+          b.disabled = false;
+          b.textContent = tr("Открыть DeepSeek Harness");
+        }
       }),
   );
   $$(".aitile [data-cclogin]").forEach(
@@ -2034,7 +2109,7 @@ function modelMenu(anchor) {
     sec(`${tr("Платные")} · ${tr("по подписке")}`, subs) +
     sec(`${tr("Платные")} · ${tr("по ключу API")}`, keys) +
     sec(tr("Бесплатные"), here);
-  const add = P.filter((p) => !p.ready)
+  const add = P.filter((p) => !p.ready && !p.locked)
     .sort(byName)
     .map(
       (p) =>
@@ -2042,7 +2117,12 @@ function modelMenu(anchor) {
         `<button class="m3grp m3prov m2conn" data-p="${p.id}" style="--pc:${COL[p.id] || "#64748b"}"><span>${tr(p.id === "local" ? "Встроенная модель" : p.id === "anthropic" ? "Claude · ключ API" : p.id === "claude_code" ? "Подписка Claude" : NM[p.id] || p.name)}<small>${tr(p.id === "local" ? "бесплатно на компьютере" : ["ollama", "strata"].includes(p.id) ? "на компьютере" : p.id === "claude_code" ? "по подписке" : "по ключу API")}</small></span><em>${tr(p.id === "local" ? "Скачать" : "Подключить")}</em></button>`,
     )
     .join("");
-  m.innerHTML = `<div class="m3list">${cards || `<div class="hint" style="padding:10px">${tr("Пока ни одного ИИ не подключено")}</div>`}</div>${add ? `<div class="m2foot"><span>${tr("Подключить ещё")}</span><div class="m2conns">${add}</div></div>` : ""}`;
+  const locked = P.some((p) => p.locked);
+  // подписки подключаются только по нажатию: прямо из списка моделей, без похода в настройки
+  const subsRow = locked
+    ? `<div class="m2foot"><span>${tr("Подписки и CLI")}</span><div class="m2conns"><button class="m3grp m3prov m2conn" data-subs><span>${tr("Сканировать мои ИИ")}</span><em>${ic("search")}</em></button></div></div>`
+    : "";
+  m.innerHTML = `<div class="m3list">${cards || `<div class="hint" style="padding:10px">${tr("Пока ни одного ИИ не подключено")}${locked ? ` ${tr("Можно ключом API ниже — или нажми «Подключить подписки».")}` : ""}</div>`}</div>${subsRow}${add ? `<div class="m2foot"><span>${tr("Подключить ещё")}</span><div class="m2conns">${add}</div></div>` : ""}`;
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, r.left)) + "px";
@@ -2061,6 +2141,35 @@ function modelMenu(anchor) {
         b.dataset.p === "local" ? localModal() : connectModal(b.dataset.p);
       }),
   );
+  if ($("[data-subs]", m))
+    $("[data-subs]", m).onclick = async () => {
+      m.remove();
+      const reopen = () => {
+        // кнопка модели могла перерисоваться: берём её заново, а не старую ссылку
+        const btn = $("#model");
+        if (!btn) return;
+        if ($(".mmenu")) $(".mmenu").remove(); // перерисовка поверх открытого списка
+        modelMenu(btn);
+      };
+      try {
+        toast(tr("Сканирую мои ИИ…"));
+        await post("/api/providers/subscriptions", { enabled: true });
+        await refreshProviders();
+        reopen(); // сразу показываем найденное — ждать больше нечего
+        // фоновая проверка может пометить найденное нерабочим: обновим список ещё раз
+        setTimeout(async () => {
+          try {
+            await refreshProviders();
+            reopen();
+            toast(tr("Проверка закончена — вот что работает"));
+          } catch (e) {
+            toast(e.message);
+          }
+        }, 10000);
+      } catch (e) {
+        toast(e.message);
+      }
+    };
 }
 const PROV_HOW = {
   claude_code: {

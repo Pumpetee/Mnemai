@@ -39,6 +39,12 @@ applyAch();
   try {
     APP = await api("/api/app/info");
   } catch (e) {}
+  try {
+    // «экономные анимации»: на Linux без GPU — по умолчанию (программный рендер дорог), иначе — как выбрал владелец
+    const ag = await api("/api/agent").catch(() => ({ profile: {} }));
+    const anim = (ag.profile || {}).animations || "auto";
+    document.documentElement.classList.toggle("calm", anim === "economy" || (anim === "auto" && !!APP.software_render));
+  } catch (e) {}
   if (APP.desktop) {
     updateLoad();
     setTimeout(updateLoad, 35000); // the quiet check starts half a minute after launch
@@ -53,7 +59,9 @@ applyAch();
   setInterval(badge, 20000);
   try {
     const d = await api("/api/local");
-    if (!APP.demo && !d.offer && !d.catalog.some((m) => m.installed) && d.engine) {
+    // the welcome runs for every new profile: «нет локального движка» — не повод его пропускать,
+    // в шаге «с каким ИИ говорить» просто останутся только ключи и подписки
+    if (!APP.demo && !d.offer && !d.catalog.some((m) => m.installed)) {
       const c = await post("/api/local/offer", { state: "shown", claim: true }).catch(() => ({}));
       if (c.claimed) setTimeout(() => welcomeFlow(), 700);
     }

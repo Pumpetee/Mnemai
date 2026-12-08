@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("MNEMA_HOME", tempfile.mkdtemp())
 
+from mnema.chat import model_rank as MR  # noqa: E402
 from mnema.chat import planner as PL, providers as PR  # noqa: E402
 from mnema.memory import init_vault  # noqa: E402
 from mnema.vault import Vault  # noqa: E402
@@ -67,6 +68,7 @@ def _step(model: str, model_name: str, role: str, provider: str) -> dict:
         "role": role,
         "instruction": f"инструкция {role}",
         "out": "ответ",
+        "tools": "all",
         "model": model,
         "model_name": model_name,
         "provider": provider,
@@ -152,19 +154,23 @@ class RolesDistributeExecutors(unittest.TestCase):
             plans = PL.fallback_plans(v, "Сделай отчёт")
         quality = next(p for p in plans if p["id"] == "quality")
         critic = next(s for s in quality["steps"] if s["role"] == "Критик")
-        self.assertIn("openrouter", critic["model"])  # критика — сильная модель, а не DeepSeek Flash
+        # критика — класс strong/top; конкретную модель выбирает база бенчмарков (самая сильная в лестнице),
+        # а ступень «2× дороже дешёвого шага» держит остальные шаги на дешёвой модели
+        self.assertIn(MR.klass(critic["model"].split(":", 1)[1]), ("strong", "top"))
+        self.assertNotIn("flash", critic["model"])
         for s in quality["steps"]:
-            if s["role"] != "Критик":
-                self.assertNotIn("openrouter", s["model"])
+            if s["role"] not in ("Критик", "Финал"):
+                self.assertNotIn(s["model"], (PRO, OPUS))
 
     def test_fast_stays_cheap(self):
         v = _vault()
         with patch.object(PR, "status", lambda vault: STATUS), patch.object(PL, "_price", side_effect=_price):
             plans = PL.fallback_plans(v, "Сделай отчёт")
-        fast = next(p for p in plans if p["id"] == "fast")
+        fast = next(p for p in plans if p["id"] == "cheap")
         self.assertTrue(fast["steps"])
         for s in fast["steps"]:
-            self.assertIn(s["model"].split(":", 1)[0], PL.FREE)
+            # дешёвый режим: только локальные и дешёвые модели, никаких strong/dear
+            self.assertIn(s["model"].split(":", 1)[0], ("local", "harness"))
 
 
 class CriticalStepsAboveCap(unittest.TestCase):
@@ -239,17 +245,17 @@ STATUS_LITE = [
 
 
 class WeakModelsNotChosen(unittest.TestCase):
-    def test_thorough_plans_skip_lite_models_but_fast_may_take_them(self):
+    def test_thorough_plans_skip_lite_models_but_cheap_may_take_them(self):
         v = _vault()
         with patch.object(PR, "status", lambda vault: STATUS_LITE):
             plans = PL.fallback_plans(v, "Сделай отчёт")
-        fast = next(p for p in plans if p["id"] == "fast")
-        optimal = next(p for p in plans if p["id"] == "optimal")
+        cheap = next(p for p in plans if p["id"] == "cheap")
+        normal = next(p for p in plans if p["id"] == "normal")
         quality = next(p for p in plans if p["id"] == "quality")
-        # «Быстро» — самое дешёвое: lite-модель допустима
-        self.assertTrue(any("nova-lite" in s["model"] for s in fast["steps"]))
-        # «Оптимально»/«Качественно» — lite-модель не выбирается, пока есть обычная
-        for s in optimal["steps"] + quality["steps"]:
+        # «Дешёвая» — самое дешёвое: lite-модель допустима (иначе дешёвый шаг невозможен)
+        self.assertTrue(any("nova-lite" in s["model"] or "deepseek-flash" in s["model"] for s in cheap["steps"]))
+        # «Обычная»/«Качественная» — lite-модель не выбирается, пока есть обычная
+        for s in normal["steps"] + quality["steps"]:
             self.assertNotIn("nova-lite", s["model"])
             self.assertNotIn("lite", s["model"].lower())
 

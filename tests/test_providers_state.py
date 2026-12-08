@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mnema import errors as E  # noqa: E402
+from mnema.agent import profile as P  # noqa: E402
 from mnema.chat import engine as CH  # noqa: E402
 from mnema.chat import providers as PR  # noqa: E402
 from mnema.memory import init_vault  # noqa: E402
@@ -62,6 +63,7 @@ class SwitchOffAndProblems(unittest.TestCase):
     def setUp(self):
         self.v = Vault(Path(tempfile.mkdtemp()))
         init_vault(self.v)
+        P.save(self.v, {"subscriptions_on": True})  # «Подключить подписки» нажата — Claude по подписке виден
         self.p = [  # the build machines have no Claude Code: it is put here for these tests
             mock.patch.object(PR, "claude_signed_in", lambda: True),
             mock.patch.object(PR, "claude_exe", lambda: "claude"),

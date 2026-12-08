@@ -98,16 +98,16 @@ class EconomyAlwaysOn(unittest.TestCase):
         # economy is on either way: the flag changes nothing, the plans are identical
         self.assertEqual(off, on)
 
-    def test_propose_marks_every_plan_economy_on_even_when_asked_off(self):
+    def test_propose_ignores_the_economy_flag_and_shows_no_economy(self):
         v = _vault()
         with (
             patch.object(PR, "status", lambda vault: STATUS),
             patch.object(PR, "complete", lambda *a, **k: ""),  # the planner model answers nothing → fallback
         ):
             plans = PL.propose(v, "Составь отчёт", budget=0.5, economy=False)
-        self.assertEqual(len(plans), 3)
+        self.assertEqual(len(plans), 4)
         for p in plans:
-            self.assertTrue(p["economy"])
+            self.assertNotIn("economy", p)  # экономия больше не выводится в карточках
             self.assertTrue(p["steps"])
 
 
@@ -133,11 +133,13 @@ class Payoff2x(unittest.TestCase):
                 "provider": "DeepSeek Harness",
             },
         ]
-        with patch.object(PR, "status", lambda vault: STATUS):
+        with patch.object(PR, "status", lambda status_vault: STATUS):
             PL._cap_expensive_steps(plan, PL.available(v), "Задача", 0)
         # the baseline is the plan's own cheapest paid step (harness pro, 1/3): opus (15/75) is above 2× and
-        # drops to it; the pro step itself stays
-        self.assertEqual(plan["steps"][0]["model"], "harness:deepseek-v4-pro")
+        # drops into the cheap band. The band is spread over different models (25.11.2026: «один и тот же набор
+        # ИИ» на любой задаче), so the drop target is any ordinary model not dearer than 2× the baseline —
+        # the cheapest still-unused one, flash here; the pro step itself stays.
+        self.assertEqual(plan["steps"][0]["model"], "harness:deepseek-flash")
         self.assertTrue(plan["steps"][0]["downgraded"])
         self.assertEqual(plan["steps"][1]["model"], "harness:deepseek-v4-pro")
         self.assertNotIn("downgraded", plan["steps"][1])

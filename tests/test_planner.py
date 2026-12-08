@@ -56,7 +56,9 @@ def _schema_doc(v: Vault, task: str) -> str:
     return str(path)
 
 
-def _plan(v: Vault, task: str, steps: list[tuple[str, str, str, str]], doc: bool = True) -> dict:
+def _plan(
+    v: Vault, task: str, steps: list[tuple[str, str, str, str]], doc: bool = True, tools: str | None = None
+) -> dict:
     """A ready-to-run plan; every step is (model, model_name, role, instruction)."""
     plan = {"id": "optimal", "title": "Оптимально", "note": "", "task": task, "steps": []}
     for model, model_name, role, instruction in steps:
@@ -68,6 +70,7 @@ def _plan(v: Vault, task: str, steps: list[tuple[str, str, str, str]], doc: bool
                 "model": model,
                 "model_name": model_name,
                 "provider": model_name,
+                **({"tools": tools} if tools else {}),
             }
         )
     if doc:
@@ -96,7 +99,7 @@ class Planner(unittest.TestCase):
         v = _vault()
         with patch.object(PR, "status", lambda vault: STATUS):
             plans = PL.fallback_plans(v, "Сделай отчёт по договорам")
-        self.assertEqual([p["id"] for p in plans], ["fast", "optimal", "quality"])
+        self.assertEqual([p["id"] for p in plans], ["auto", "cheap", "normal", "quality"])
         allowed = {"local:qwen3", "harness:deepseek-flash", "claude_code:haiku"}
         for plan in plans:
             self.assertTrue(plan["steps"])
@@ -117,7 +120,16 @@ class Planner(unittest.TestCase):
             self.assertLessEqual(plan["estimate"]["cost_min"], plan["estimate"]["cost"])
             self.assertGreaterEqual(plan["estimate"]["cost_max"], plan["estimate"]["cost"])
             self.assertTrue(plan["why"])  # the difference is explained, not just priced
-        self.assertGreater(len(plans[2]["steps"]), len(plans[0]["steps"]))  # «качественно» длиннее «быстро»
+
+        def all_roles(steps):
+            n = len(steps)
+            for s in steps:
+                n += len(s.get("merged_roles") or [])
+            return n
+
+        self.assertGreater(
+            all_roles(plans[3]["steps"]), all_roles(plans[1]["steps"])
+        )  # «качественная» длиннее «дешёвой»
 
     def test_propose_falls_back_when_the_planner_model_fails(self):
         v = _vault()
@@ -126,8 +138,8 @@ class Planner(unittest.TestCase):
             patch.object(PR, "complete", side_effect=RuntimeError("нет сети")),
         ):
             plans = PL.propose(v, "Напиши письмо клиенту")
-        self.assertEqual(len(plans), 3)
-        self.assertEqual(plans[0]["id"], "fast")
+        self.assertEqual(len(plans), 4)
+        self.assertEqual(plans[0]["id"], "auto")
 
     def test_propose_gives_the_planner_memory_and_history(self):
         v = _vault()
@@ -310,7 +322,10 @@ class Planner(unittest.TestCase):
         v = _vault()
         chat = _chat(v)
         plan = _plan(
-            v, "Прочитай заметки", [("harness:deepseek-flash", "DeepSeek Flash", "Чтение", "Прочитай документ")]
+            v,
+            "Прочитай заметки",
+            [("harness:deepseek-flash", "DeepSeek Flash", "Чтение", "Прочитай документ")],
+            tools="all",
         )
         calls = []
 
@@ -358,7 +373,10 @@ class Planner(unittest.TestCase):
         v = _vault()
         chat = _chat(v)
         plan = _plan(
-            v, "Проверь MCP", [("harness:deepseek-flash", "DeepSeek Flash", "Проверка", "Вызови clients_list")]
+            v,
+            "Проверь MCP",
+            [("harness:deepseek-flash", "DeepSeek Flash", "Проверка", "Вызови clients_list")],
+            tools="all",
         )
         calls = []
 
@@ -467,6 +485,80 @@ class Planner(unittest.TestCase):
         self.assertNotIn("stop_reason", ready)
         self.assertEqual([s["status"] for s in ready["steps"]], ["ok", "ok"])
         self.assertIn("результат шага 2", result["text"])
+
+
+class RecommendedPlanners(unittest.TestCase):
+    def test_recommended_planners_cover_the_four_modes(self):
+        v = _vault()
+        with patch.object(PR, "status", lambda vault: STATUS):
+            rows = PL.available(v)
+        rec = PL.recommended_planners(rows)
+        self.assertEqual(set(rec), {"auto", "cheap", "normal", "quality"})
+        for m in rec.values():
+            self.assertIn(m["model"], {r["model"] for r in rows})
+        self.assertEqual(rec["cheap"]["model"], "local:qwen3")  # дешёвый режим — локальная модель
+
+    def test_cheap_mode_falls_back_to_auto_without_local_models(self):
+        v = _vault()
+        no_local = [p for p in STATUS if p["id"] != "local"]
+        with patch.object(PR, "status", lambda vault: no_local):
+            rec = PL.recommended_planners(PL.available(v))
+        self.assertEqual(rec["cheap"], rec["auto"])  # нет локальной — дешёвый режим на авто
+
+    def test_plan_models_endpoint_recommends_one_planner_per_mode(self):
+        v = _vault()
+        from mnema import http_router as HR
+
+        with patch.object(PR, "status", lambda vault: STATUS):
+            code, payload = HR._get_plan_models(v, HR.Ctx(path="/api/plan/models", query={}, body={}, params={}))
+        self.assertEqual(code, 200)
+        rec = payload["recommended"]
+        self.assertEqual(set(rec), {"auto", "cheap", "normal", "quality"})
+        self.assertTrue(all({"model", "name", "provider"} <= set(m) for m in rec.values()))
+        self.assertEqual(payload["recommended_auto"], rec["auto"])  # обратная совместимость
+
+
+# the owner's live catalog: the cheapest «medium» model is a free preview one, and it used to plan the schemes
+PLANNER_STATUS = [
+    {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "ready": True,
+        "models": [
+            {"id": "gemma-3-27b:free", "name": "gemma-3-27b:free"},
+            {"id": "mistral-nemo", "name": "mistral-nemo"},
+            {"id": "gemini-3-flash-preview", "name": "gemini-3-flash-preview"},
+        ],
+    },
+]
+
+
+class PlannerIsNotAFreeHelper(unittest.TestCase):
+    """25.11.2026: «Обычная» собралась бесплатной preview-моделью (baidu/ernie-…-preview:free), потому что
+    планировщик для режима — самый дешёвый medium, а самый дешёвый medium в каталоге оказался :free."""
+
+    def test_medium_planner_skips_free_and_preview_models(self):
+        v = _vault()
+        with patch.object(PR, "status", lambda vault: PLANNER_STATUS):
+            rows = PL.available(v)
+            chosen = PL._planner(rows, "medium")
+            rec = PL.recommended_planners(rows)
+        self.assertEqual(chosen["model"], "openrouter:mistral-nemo")  # обычная платная модель, не :free
+        self.assertEqual(rec["normal"]["model"], "openrouter:mistral-nemo")
+
+    def test_auto_planner_never_takes_a_free_or_preview_model(self):
+        v = _vault()
+        with patch.object(PR, "status", lambda vault: PLANNER_STATUS):
+            chosen = PL._planner(PL.available(v), "auto")
+        self.assertNotIn(":free", chosen["model"])
+        self.assertNotIn("preview", chosen["model"].lower())
+
+    def test_a_local_model_stays_a_fine_planner(self):
+        v = _vault()
+        with patch.object(PR, "status", lambda vault: STATUS):
+            rows = PL.available(v)
+        local = next(r for r in rows if r["pid"] == "local")
+        self.assertTrue(PL._planner_ok(local))  # локальная — бесплатная по природе, но годная
 
 
 if __name__ == "__main__":

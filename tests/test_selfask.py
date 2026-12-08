@@ -54,7 +54,7 @@ class SelfAsk(unittest.TestCase):
         PR.stream = FakeStream("Ответ про склад")
         PR.claude_signed_in = lambda: True  # the build machines have no Claude Code
         try:
-            P.save(self.v, {"default_model": "claude_code:"})
+            P.save(self.v, {"subscriptions_on": True, "default_model": "claude_code:"})  # подписки подключены
             r = CH.send(self.v, "что дальше по ремонту склада?", sync=True, learn=False)
             kinds = [m.get("kind", m["role"]) for m in CH.load_chat(self.v, r["chat"])["messages"]]
             self.assertEqual(kinds, ["user", "assistant", "self_ask"])  # the card under the answer

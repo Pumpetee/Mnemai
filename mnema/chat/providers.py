@@ -42,8 +42,14 @@ PROVIDERS = {
         "key": False,
     },
     "harness": {
-        "name": "DeepSeek Harness",
-        "note": "Агент DSH на этом компьютере: сам выполняет команды и работает с файлами.",
+        "name": "DeepSeek Harness (аккаунт)",
+        "note": "Агент DSH на этом компьютере: модель доступна по входу в аккаунт DeepSeek.",
+        "client": "local",
+        "key": False,
+    },
+    "harness_api": {
+        "name": "DeepSeek Harness (ключ API)",
+        "note": "Тот же harness, но модель доступна по ключу DeepSeek из настроек DeepSeek.",
         "client": "local",
         "key": False,
     },
@@ -146,7 +152,7 @@ DSH_PATCH = """# Written by Mnemai: the DeepSeek Harness profile for the chat br
   name: "@deepseek-ai/dsh-authorization"
   disabled: false
 - id: deepseek-account
-  name: "@deepseek-ai/dsh-deepseek-account-platform"
+  name: "@deepseek-ai/dsh-deepseek-account"
   disabled: false
 - id: credentials
   name: "@deepseek-ai/dsh-credentials-local"
@@ -192,6 +198,76 @@ DSH_PATCH = """# Written by Mnemai: the DeepSeek Harness profile for the chat br
 - id: user-questions
   disabled: true
 """
+
+# Mnemai: the same headless profile, but the model goes to the DeepSeek API with an API key instead of the account.
+# The key arrives in DEEPSEEK_API_KEY; the local credentials service must stay off — when it is installed it is
+# authoritative and the launch environment is ignored, so the key would be silently dropped.
+DSH_PATCH_API = """# Written by Mnemai: the DeepSeek Harness profile for the chat brain, API-key mode.
+- id: authorization
+  name: "@deepseek-ai/dsh-authorization"
+  disabled: true
+- id: deepseek-account
+  disabled: true
+- id: credentials
+  name: "@deepseek-ai/dsh-credentials-local"
+  disabled: true
+- id: llm-deepseek-account
+  name: "@deepseek-ai/dsh-llm-deepseek-account"
+  disabled: true
+- id: llm-deepseek
+  name: "@deepseek-ai/dsh-llm-deepseek-api-key"
+  disabled: false
+  config:
+    reasoningEffort: high
+    apiKeyEnv: DEEPSEEK_API_KEY
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+    reasoningEffort: high
+- id: tool-working-directory
+  disabled: true
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: user-questions
+  disabled: true
+"""
+
+
+def harness_api_key(vault: Vault) -> str:
+    """The DeepSeek API key from Mnemai's settings («DeepSeek» provider) — the same key chat uses via API."""
+    try:
+        key = key_of(vault, "deepseek")
+    except Exception:  # noqa: BLE001 — an unreadable store must not break the chat
+        return ""
+    shaped = key_problem("deepseek", key)
+    return "" if shaped else (key or "").strip()
+
 
 # The harness agent is autonomous: it once went to install a browser when asked to open one. Two hard rules exist
 # at two levels: the task text starts with the owner's limits, and the event stream is checked before the result.
@@ -253,8 +329,10 @@ def save(
     created: dict | None = None,
     folder: str | None = None,
     prices: dict | None = None,
+    meta: dict | None = None,
 ) -> dict:
-    """disabled: the owner switched this AI off — it leaves every list of models, its key and models stay."""
+    """disabled: the owner switched this AI off — it leaves every list of models, its key and models stay.
+    meta: per-model metadata the provider reported (ctx — context in tokens, tools — tool calls supported)."""
     if pid not in PROVIDERS:
         raise ValueError("нет такого провайдера")
     data = load(vault)
@@ -273,11 +351,57 @@ def save(
         data[pid]["prices"] = {
             k: [float(a), float(b)] for k, (a, b) in prices.items() if k and float(a) + float(b) >= 0
         }
+    if meta is not None:  # ctx/tools per model: everything else a provider might report is not stored
+        data[pid]["meta"] = {
+            str(k): {kk: vv for kk, vv in (v or {}).items() if kk in ("ctx", "tools")} for k, v in meta.items() if v
+        }
     if key is not None and not key.startswith("••••"):
         secrets_store.put(_vid(vault), f"chat.{pid}", key.strip())
     vault.service.mkdir(parents=True, exist_ok=True)
     write_json(_cfg_file(vault), data, indent=2)
     return data
+
+
+# known key shapes: a key from another service is the most common mistake when only two fields are on screen
+KEY_PREFIXES = {
+    "openrouter": "sk-or-",
+    "anthropic": "sk-ant-",
+    "gemini": "AIza",
+}
+FOREIGN_KEY_HINTS = {
+    "sk-or-": "OpenRouter",
+    "sk-ant-": "Anthropic",
+    "AIza": "Google Gemini",
+}
+KEY_SITES = {
+    "deepseek": "platform.deepseek.com",
+    "openrouter": "platform.openrouter.ai",
+    "anthropic": "console.anthropic.com",
+    "gemini": "aistudio.google.com",
+}
+
+
+def key_problem(pid: str, key: str) -> str | None:
+    """A key that clearly belongs to another service: say so instead of «не принял ключ».
+    Returns the owner-facing hint or None when the shape looks right (or the provider has no known shape)."""
+    key = (key or "").strip()
+    if not key:
+        return None
+    site = KEY_SITES.get(pid, "")
+    for prefix, service in FOREIGN_KEY_HINTS.items():
+        if key.startswith(prefix) and not (KEY_PREFIXES.get(pid) or "").startswith(prefix):
+            return (
+                f"Похоже, это ключ {service}: вставь его в поле «{service}». Здесь нужен ключ "
+                f"{PROVIDERS[pid]['name']}" + (f" — создай его на {site}." if site else ".")
+            )
+    if pid == "deepseek" and not key.startswith("sk-"):
+        return (
+            "Ключ DeepSeek начинается с «sk-» — проверь, что скопирован целиком: "
+            "создать новый можно на platform.deepseek.com."
+        )
+    if pid == "openrouter" and not key.startswith("sk-or-"):
+        return "Ключ OpenRouter начинается с «sk-or-» — проверь, что скопирован целиком: platform.openrouter.ai."
+    return None
 
 
 def key_of(vault: Vault, pid: str) -> str:
@@ -306,9 +430,13 @@ def problem_of(data: dict, pid: str) -> str:
 
 NO_OLD = {"ollama", "strata", "yandex", "codex", "opencode_go"}
 
+# ИИ по подписке/CLI: Mnemai не ищет их на компьютере, пока владелец не нажал «Подключить подписки»
+SUBSCRIPTIONS = {"claude_code", "codex", "opencode_go", "harness", "harness_api"}
 
-def _model_entry(pid: str, mid: str, prices: dict) -> dict:
-    """A model as the picker sees it, with the exact price per 1M tokens when the provider reported it."""
+
+def _model_entry(pid: str, mid: str, prices: dict, meta: dict | None = None) -> dict:
+    """A model as the picker sees it, with the exact price per 1M tokens when the provider reported it, and the
+    provider-reported metadata (ctx — context in tokens, tools — tool calls supported) when it gave any."""
     entry: dict = {"id": mid, "name": mid}
     if model_rank.old(mid) and pid not in NO_OLD:
         entry["old"] = True
@@ -318,6 +446,14 @@ def _model_entry(pid: str, mid: str, prices: dict) -> dict:
             entry["price_in"], entry["price_out"] = float(pair[0]), float(pair[1])
     except (TypeError, ValueError, IndexError):
         pass
+    m = (meta or {}).get(mid) or {}
+    if m.get("ctx"):
+        try:
+            entry["ctx"] = int(m["ctx"])
+        except (TypeError, ValueError):
+            pass
+    if "tools" in m:
+        entry["tools"] = bool(m["tools"])
     return entry
 
 
@@ -340,41 +476,59 @@ def clear_problem(vault: Vault, pid: str) -> None:
 
 def status(vault: Vault) -> list[dict]:
     """ready — the AI can answer now: connected, not switched off, no known problem with the account.
-    connected — set up at all (a key, a sign-in, a model), whatever its state."""
+    connected — set up at all (a key, a sign-in, a model), whatever its state. Providers in SUBSCRIPTIONS stay
+    locked (ready=False, no models, no detection) until the profile flag subscriptions_on is on."""
     data = load(vault)
+    from ..agent import profile as P
+
+    subs_on = bool((P.load(vault) or {}).get("subscriptions_on"))
     out = []
     for pid, p in PROVIDERS.items():
-        key = key_of(vault, pid) if p["key"] else ""
-        if pid == "harness":
-            ready = bool(dsh_exe())
-            models = [{"id": mid, "name": name} for mid, name in HARNESS_MODELS]
-        elif pid == "local":
-            from .. import localllm
-
-            inst = localllm.installed_models()
-            ready, models = bool(inst and localllm.engine_ok()), [{"id": m["id"], "name": m["name"]} for m in inst]
+        locked = pid in SUBSCRIPTIONS and not subs_on
+        if locked:
+            key, ready, models, off, problem, found = "", False, [], bool(data[pid].get("disabled")), "", False
         else:
-            ready = (
-                claude_signed_in()
-                if pid == "claude_code"
-                else _codex_signed_in(vault) and _codex_found()
-                if pid == "codex"
-                else bool(key and data[pid].get("folder"))
-                if pid == "yandex"
-                else bool(key)
-                if p["key"]
-                else bool(data[pid]["models"])
-            )
-            prices = data[pid].get("prices") or {}
-            models = (
-                [{"id": m, "name": n} for m, n in CLAUDE_CODE_MODELS]
-                if pid == "claude_code"
-                else [
-                    _model_entry(pid, m, prices)
-                    for m in model_rank.rank(pid, data[pid]["models"], data[pid].get("created"))
-                ]
-            )
-        off, problem = bool(data[pid].get("disabled")), problem_of(data, pid) if ready else ""
+            key = key_of(vault, pid) if p["key"] else ""
+            if pid in ("harness", "harness_api"):
+                models = [{"id": mid, "name": name} for mid, name in HARNESS_MODELS]
+                if pid == "harness":  # по входу в аккаунт: без него этот пункт нерабочий, но остаётся в настройках
+                    ready = bool(dsh_exe()) and harness_account_signed_in()
+                else:  # по ключу API: ключ владельца DeepSeek
+                    ready = bool(dsh_exe()) and bool(harness_api_key(vault))
+            elif pid == "local":
+                from .. import localllm
+
+                inst = localllm.installed_models()
+                ready, models = bool(inst and localllm.engine_ok()), [{"id": m["id"], "name": m["name"]} for m in inst]
+            else:
+                ready = (
+                    claude_signed_in()
+                    if pid == "claude_code"
+                    else _codex_signed_in(vault) and _codex_found()
+                    if pid == "codex"
+                    else bool(key and data[pid].get("folder"))
+                    if pid == "yandex"
+                    else bool(key)
+                    if p["key"]
+                    else bool(data[pid]["models"])
+                )
+                prices = data[pid].get("prices") or {}
+                meta = data[pid].get("meta") or {}
+                models = (
+                    [{"id": m, "name": n} for m, n in CLAUDE_CODE_MODELS]
+                    if pid == "claude_code"
+                    else [
+                        _model_entry(pid, m, prices, meta)
+                        for m in model_rank.rank(pid, data[pid]["models"], data[pid].get("created"))
+                    ]
+                )
+            off, problem = bool(data[pid].get("disabled")), problem_of(data, pid) if ready else ""
+            if pid == "harness" and not ready and dsh_exe():
+                problem = problem or "Нет входа в аккаунт DeepSeek: выполни вход в dsh или выбери пункт с ключом API."
+            if pid == "harness_api" and not ready and dsh_exe():
+                # dsh есть, но ключа DeepSeek нет: объясняем, что подключить, а не «не подключено»
+                problem = problem or "Нужен ключ DeepSeek: вставь его в «Настройки → ИИ и модели → DeepSeek»."
+            found = bool(claude_exe()) if pid == "claude_code" else _codex_found() if pid == "codex" else ready
         out.append(
             {
                 "id": pid,
@@ -384,9 +538,10 @@ def status(vault: Vault) -> list[dict]:
                 "subscription": bool(p.get("subscription")),
                 "ready": ready and not off and not problem,
                 "connected": ready,
-                "found": bool(claude_exe()) if pid == "claude_code" else _codex_found() if pid == "codex" else ready,
+                "found": found,
                 "disabled": off,
                 "problem": problem,
+                "locked": locked,
                 "key": ("••••" + key[-4:]) if key else "",
                 "endpoint": data[pid].get("endpoint", ""),
                 **({"folder": data[pid].get("folder", "")} if pid == "yandex" else {}),
@@ -414,7 +569,7 @@ def fetch_models(vault: Vault, pid: str) -> list[str]:
     """Ask the provider which models exist — nothing hard-coded."""
     if pid == "claude_code":
         return [m for m, _ in CLAUDE_CODE_MODELS]
-    if pid == "harness":
+    if pid in ("harness", "harness_api"):
         return [mid for mid, _name in HARNESS_MODELS]
     if pid == "codex":
         from . import codex_server as CS
@@ -483,9 +638,30 @@ def fetch_models(vault: Vault, pid: str) -> list[str]:
                 )
                 for m in d.get("data", [])
             }
+            meta = {}
+            for m in d.get("data", []):
+                mid = m.get("id", "").removeprefix("models/")
+                if not mid:
+                    continue
+                entry = {}
+                ctx = m.get("context_length")
+                if isinstance(ctx, (int, float)) and ctx > 0:
+                    entry["ctx"] = int(ctx)
+                params = m.get("supported_parameters")
+                if isinstance(params, list):  # не сообщено ≠ не поддерживает: без списка остаётся умолчание
+                    entry["tools"] = "tools" in params
+                if entry:
+                    meta[mid] = entry
             ids = sorted({i for i in ids if i})
             ids = model_rank.rank(pid, ids, created)
-            save(vault, pid, models=ids, created={i: created[i] for i in ids if i in created}, prices=prices)
+            save(
+                vault,
+                pid,
+                models=ids,
+                created={i: created[i] for i in ids if i in created},
+                prices=prices,
+                meta=meta,
+            )
             _get(base + "/key", {"Authorization": f"Bearer {key}"})  # balance: raises when it is gone
             clear_problem(vault, pid)  # the key works again
             return ids
@@ -688,6 +864,10 @@ def check(vault: Vault, pid: str) -> dict:
 
     clear_problem(vault, pid)
     who = E.provider_name(pid)
+    shaped = key_problem(pid, key_of(vault, pid)) if PROVIDERS[pid].get("key") else None
+    if shaped:  # the field holds a key from another service: no need to knock on the API
+        note_problem(vault, pid, shaped, kind="account")
+        return {"ok": False, "error": shaped}
     try:
         if pid == "claude_code":
             if not claude_exe():
@@ -857,15 +1037,17 @@ def dsh_exe() -> str | None:
     return None
 
 
-def harness_patch(model: str = HARNESS_MODEL) -> Path:
-    """The profile layer that gives headless DSH the signed-in DeepSeek account (no API key needed).
-    One patch per model: concurrent chats on Flash and Pro must not overwrite each other's choice."""
+def harness_patch(model: str = HARNESS_MODEL, api_key: str = "") -> Path:
+    """The profile layer for headless DSH: the DeepSeek API with the owner's key when there is one, otherwise the
+    signed-in account. One patch per model and mode: concurrent chats must not overwrite each other's choice."""
     model = (model or HARNESS_MODEL).strip()
     if not re.fullmatch(r"[\w.-]+", model):
         model = HARNESS_MODEL
-    text = DSH_PATCH.replace("model: deepseek-flash", f"model: {model}")
+    template = DSH_PATCH_API if api_key else DSH_PATCH
+    text = template.replace("model: deepseek-flash", f"model: {model}")
     home = Path(os.environ.get("MNEMA_HOME") or (Path.home() / ".mnema"))
-    p = home / f"dsh-harness-{model}.yml"
+    suffix = "-api" if api_key else ""
+    p = home / f"dsh-harness-{model}{suffix}.yml"
     try:
         if not p.exists() or p.read_text(encoding="utf-8") != text:
             home.mkdir(parents=True, exist_ok=True)
@@ -881,16 +1063,102 @@ def _short_line(text, limit: int = 240) -> str:
 
 
 def _stream_harness(
-    vault: Vault, model: str, system: str, messages: list[dict], stop=None, usage: dict | None = None
+    vault: Vault,
+    model: str,
+    system: str,
+    messages: list[dict],
+    stop=None,
+    usage: dict | None = None,
+    mode: str = "account",
 ) -> Iterator[str]:
-    """Run the task through `dsh headless`: the harness agent itself calls the tools (bash, files) and streams its
+    """Two equal ways to the same model: «DeepSeek Harness» goes by the signed-in dsh account,
+    «DeepSeek Harness (ключ API)» goes with the owner's DeepSeek API key. Same headless dsh, same prompt,
+    same answer — only the way to the model differs, and each entry works on its own."""
+    api_key = harness_api_key(vault) if mode == "api" else ""
+    if mode == "api" and not api_key:
+        raise NotSent(
+            "DeepSeek Harness (ключ API): ключ DeepSeek не задан — вставь его в «Настройки → ИИ и модели → "
+            "DeepSeek» или выбери пункт «DeepSeek Harness» (вход в аккаунт)."
+        )
+    yield from _stream_harness_mode(vault, model, system, messages, stop, usage, mode, api_key)
+
+
+def harness_login(timeout: float = 25.0) -> dict:
+    """«Войти в аккаунт DeepSeek»: поднимаем веб-приложение DSH на свободном порту — вход в аккаунт
+    выполняется только там; после него `dsh headless` увидит аккаунт, и пункт «DeepSeek Harness (аккаунт)»
+    заработает. Возвращаем адрес окна или понятную ошибку."""
+    import threading
+
+    exe = dsh_exe()
+    if not exe:
+        return {"ok": False, "error": "DeepSeek Harness не найден: нужен dsh (npx @deepseek-ai/dsh)."}
+    try:
+        proc = subprocess.Popen(
+            [exe, "web", "--port", "0"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=net.env({}),
+            start_new_session=True,
+        )
+    except OSError as e:
+        return {"ok": False, "error": f"Не получилось открыть вход в DeepSeek Harness: {e}"}
+    found: dict[str, str] = {}
+    done = threading.Event()
+
+    def scan() -> None:
+        try:
+            for line in proc.stdout or []:
+                m = re.search(r"https?://[\w.:/-]+", line)
+                if m:
+                    found.setdefault("url", m.group(0).rstrip("/"))
+                    done.set()
+                    return
+        except (OSError, ValueError):
+            pass
+        finally:
+            done.set()
+
+    threading.Thread(target=scan, daemon=True, name="dsh-web-login").start()
+    done.wait(timeout)
+    url = found.get("url", "")
+    if not url:
+        return {"ok": False, "error": "Веб-приложение DeepSeek Harness не сообщило адрес. Запусти вручную: dsh web"}
+    return {"ok": True, "url": url}
+
+
+def harness_account_signed_in() -> bool:
+    """dsh keeps the account grant in its own credentials file; its presence means the account path is worth a try."""
+    try:
+        path = Path.home() / ".dsh" / ".credentials.yaml"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        return "deepseek-account-platform" in text
+    except OSError:
+        return False
+
+
+def _stream_harness_mode(
+    vault: Vault,
+    model: str,
+    system: str,
+    messages: list[dict],
+    stop,
+    usage: dict | None,
+    mode: str,
+    api_key: str,
+) -> Iterator[str]:
+    """One run through `dsh headless`: the harness agent itself calls the tools (bash, files) and streams its
     answer back. Its tool calls are shown in the conversation as short lines, so the owner sees what happened."""
     exe = dsh_exe()
     if not exe:
         raise NotSent(
             "DeepSeek Harness не найден: нужен dsh (npx @deepseek-ai/dsh). Выбери другую модель слева вверху."
         )
-    patch = harness_patch(model)
+    api_key = api_key if mode == "api" else ""
+    patch = harness_patch(model, api_key)
     last_user = str(messages[-1].get("text") if messages else "")
     allowed = bool(re.search(r"\b(?:установ|постав|скачай|обнови|install|upgrade)\w*", last_user, re.I)) and not bool(
         re.search(r"\bне\s+(?:установ|постав|скачивай|обновляй)", last_user, re.I)
@@ -914,7 +1182,7 @@ def _stream_harness(
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=net.env({}),
+        env=net.env({"DEEPSEEK_API_KEY": api_key} if api_key else {}),
         start_new_session=True,
     )
 
@@ -1157,8 +1425,9 @@ def _stream_raw(
     """Yield text pieces of the answer. messages: [{role: user|assistant, text}].
     usage (optional) gets filled with tokens spent: {"in", "out", "cache"} as the provider reports them."""
     usage = usage if usage is not None else {}
-    if pid == "harness":
-        yield from _stream_harness(vault, model, system, messages, stop, usage)
+    if pid in ("harness", "harness_api"):
+        mode = "api" if pid == "harness_api" else "account"
+        yield from _stream_harness(vault, model, system, messages, stop, usage, mode=mode)
         return
     if pid == "codex":
         from . import codex_server as CS

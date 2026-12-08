@@ -34,3 +34,6 @@ tools/qa/design-before/
 target/
 .coverage
 .metrics/
+
+# stray vault folder from a working session
+00 Inbox/

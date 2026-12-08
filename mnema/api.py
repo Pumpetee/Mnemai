@@ -25,6 +25,14 @@ UI = Path(__file__).resolve().parent / "ui" / "index.html"
 # APP_HOOKS — хуки окна (show, info, autostart, switch, …): заполняет desktop.py, читает http_router.
 
 
+def safe_write(stream, data: bytes) -> None:
+    """Ответ окну: если его уже закрыли или перезагрузили, это не ошибка приложения — не шумим трейсбеком."""
+    try:
+        stream.write(data)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+
+
 def make_handler(vault: Vault, port: int):
     tok = token(vault)
     from . import http_router, net
@@ -68,7 +76,7 @@ def make_handler(vault: Vault, port: int):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
-            self.wfile.write(data)
+            safe_write(self.wfile, data)
 
         def body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)

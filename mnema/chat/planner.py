@@ -541,7 +541,9 @@ def _cap_final_simple(plan: dict, task: str, rows: list[dict]) -> dict:
         ]
         if not pool:
             continue
-        pick = max(pool, key=lambda r: r["price_in"] + r["price_out"])  # самый дорогой из «сильных» — как прокси качества
+        pick = max(
+            pool, key=lambda r: r["price_in"] + r["price_out"]
+        )  # самый дорогой из «сильных» — как прокси качества
         step["model"], step["model_name"], step["provider"] = pick["model"], pick["name"], pick["provider"]
         step["final_capped"] = True
     return plan
@@ -2042,7 +2044,9 @@ def _short_prev(text: str, limit: int = PREV_STEP_CHARS) -> str:
 
 
 def _prompt_for(plan: dict, index: int, task: str, previous: list[str]) -> str:
-    prev = "\n\n".join(f"[Шаг {i + 1} — {plan['steps'][i]['role']}]\n{_short_prev(text)}" for i, text in enumerate(previous))
+    prev = "\n\n".join(
+        f"[Шаг {i + 1} — {plan['steps'][i]['role']}]\n{_short_prev(text)}" for i, text in enumerate(previous)
+    )
     prev = prev[-PREV_TOTAL_CHARS:] if len(prev) > PREV_TOTAL_CHARS else prev
     step = plan["steps"][index]
     return (

@@ -220,11 +220,17 @@ def write_doc(db: dict) -> str:
         group.sort(key=lambda km: (-(km[1].get("aa") or {}).get("intelligence", 0), km[1]["price_in"]))
         if not group:
             continue
-        lines += [f"## {titles[cls]}", "", "| Модель | Контекст | Вход/выход за 1M | Tools | AA intelligence | Для чего |",
-                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += [
+            f"## {titles[cls]}",
+            "",
+            "| Модель | Контекст | Вход/выход за 1M | Tools | AA intelligence | Для чего |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
         for key, m in group:
             ai = (m.get("aa") or {}).get("intelligence")
-            why = ", ".join(t for t in m["strengths"] if t in ("reasoning", "coding", "vision", "long-context", "agentic"))
+            why = ", ".join(
+                t for t in m["strengths"] if t in ("reasoning", "coding", "vision", "long-context", "agentic")
+            )
             lines.append(
                 f"| `{m['id']}` | {m['context'] // 1000}k | ${money(m['price_in'])}/${money(m['price_out'])} | "
                 f"{'✅' if m['tools'] else '—'} | {ai if ai is not None else '—'} | {why or '—'} |"
